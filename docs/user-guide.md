@@ -158,9 +158,9 @@ It is checked when a phone is found, after airplane mode turns off (retrying for
 
 ### IP history
 
-The app records every public IP a phone gets, with the time and the phone. This also works [without a window](#run-without-a-window), but only while the app runs. An address is recorded when it is found, and only if it differs from the last one recorded for that phone. Only IPv4 addresses are looked up.
+The app doesn't save public IPs by itself. The **Store IP** step of a [loop](#loops) looks up the phone's current address and saves it with the time and the phone. If it is the last one stored for that phone, nothing is added. Only IPv4 addresses are looked up. The step fails if the address can't be found, for example in airplane mode.
 
-Each entry is deleted 36 hours after it was recorded, whatever happens to the others. If the phone still has that address, it is recorded again at the next check, with a new 36 hours. Entries that run out while the app is closed are deleted when it starts.
+Each entry is deleted 36 hours after it was stored, whatever happens to the others. Entries that run out while the app is closed are deleted when it starts.
 
 **IP HISTORY** at the top of the dashboard lists them, newest first, with the time each has left. Choose a phone to see only its addresses. **DELETE HISTORY** deletes those of all phones.
 
@@ -221,6 +221,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Run a command | Runs a command on this computer. See [below](#commands). |
 | Play a sound | Plays a [sound](#sounds) on this computer, one or more times, and waits until it ends or a [more important sound](#sounds) replaces it. It plays even when **Beep** is off. |
 | Set a variable | Keeps a value for other steps. See [Variables](#variables). |
+| Store IP | Adds the phone's public IP to the [IP history](#ip-history) |
 | If / else | Runs different steps depending on the page. See below. |
 
 **PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.

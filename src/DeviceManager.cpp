@@ -290,13 +290,6 @@ QString DeviceManager::checkPublicIp(const QString &serial, int waitSeconds)
             it->ipError = ip.isEmpty() ? err : QString();
         }
     }
-    if (!ip.isEmpty() && !title.isEmpty()) {
-        QString error;
-        if (IpHistory::add(serial, title, ip, &error))
-            emit ipHistoryChanged();
-        else if (!error.isEmpty() && ip != old)
-            emit logMessage("fault", QString("%1: public IP not recorded, %2").arg(title, error));
-    }
     if (!ip.isEmpty() && ip != old) {
         emit logMessage("info", old.isEmpty()
                                     ? QString("%1: public IP %2").arg(title, ip)

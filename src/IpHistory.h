@@ -4,7 +4,7 @@
 #include <QList>
 #include <QString>
 
-// The public addresses each phone has had, in ~/.local/share/ant_manager/ip-history.csv.
+// The public addresses that loops stored, in ~/.local/share/ant_manager/ip-history.csv.
 // Each entry is deleted kKeepSeconds after it was recorded. Safe to use from any thread.
 namespace IpHistory {
 

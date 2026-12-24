@@ -10,7 +10,7 @@
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, if, else, end_if
+    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, if, else, end_if
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command,
     // variable

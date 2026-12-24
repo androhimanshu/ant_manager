@@ -147,7 +147,7 @@ void MainWindow::build()
     auto *settings = new QPushButton("SETTINGS");
     connect(settings, &QPushButton::clicked, this, &MainWindow::openSettings);
     auto *ips = new QPushButton("IP HISTORY");
-    ips->setToolTip("The public addresses each phone has had");
+    ips->setToolTip("The public addresses that loops stored");
     connect(ips, &QPushButton::clicked, this, [this] {
         if (!m_ipHistory) {
             m_ipHistory = new IpHistoryDialog(this);

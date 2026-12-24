@@ -165,7 +165,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/Loop.*` | Loops, their steps and their files |
 | `src/LoopRunner.*` | Runs loops |
 | `src/ApiServer.*` | HTTP server and routes |
-| `src/IpHistory.*` | Records the public addresses of each phone |
+| `src/IpHistory.*` | The public addresses that loops stored |
 | `src/Config.*` | Settings file |
 | `src/Sound.*` | The built-in sounds, which sound each event has, and playing them |
 | `src/ui/MainWindow.*` | Window, header, log |

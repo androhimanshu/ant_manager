@@ -7,7 +7,7 @@ class QLabel;
 class QPushButton;
 class QTableWidget;
 
-// Lists the public addresses the phones have had, newest first.
+// Lists the public addresses that loops stored, newest first.
 class IpHistoryDialog : public QDialog
 {
     Q_OBJECT

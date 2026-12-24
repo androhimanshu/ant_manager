@@ -13,7 +13,7 @@
 #include <QUrl>
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
-                                      "command", "sound", "set", "if", "else", "end_if"};
+                                      "command", "sound", "set", "store_ip", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
                                        "front", "failed", "round", "time", "command", "variable"};
 const QStringList LoopStep::kSources = {"text", "add", "list", "command"};
@@ -116,6 +116,8 @@ QString LoopStep::describe(bool showTyped) const
         return "Play " + Sound::name(text) + (count > 1 ? QString(" %1 times").arg(count) : QString());
     if (type == "key")
         return key == "enter" ? "Press Enter" : "Press Back";
+    if (type == "store_ip")
+        return "Store the public IP";
     if (type == "wait")
         return "Wait " + secondsText(seconds);
     if (type == "wait_page")

@@ -1,6 +1,7 @@
 #include "LoopRunner.h"
 
 #include "DeviceManager.h"
+#include "IpHistory.h"
 #include "Sound.h"
 
 #include <QDateTime>
@@ -291,6 +292,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return m_manager->pressKey(run.serial, step.key, error) ? Result::Ok : Result::Failed;
     if (step.type == "command")
         return command(run, step, error);
+    if (step.type == "store_ip")
+        return storeIp(run, error);
     if (step.type == "sound")
         return sound(run, step, error);
     if (step.type == "wait") {
@@ -317,6 +320,28 @@ Variables::Map LoopRunner::values(const Run &run) const
     v["date"] = now.toString("yyyy-MM-dd");
     v["time"] = now.toString("HH:mm");
     return v;
+}
+
+// Looks the address up now, as the one on the dashboard can be a minute old.
+LoopRunner::Result LoopRunner::storeIp(Run &run, QString *error)
+{
+    const QString ip = m_manager->checkPublicIp(run.serial);
+    const auto d = m_manager->get(run.serial);
+    if (!d || !d->online())
+        return Result::PhoneGone;
+    if (ip.isEmpty()) {
+        *error = "the public IP is unknown" + (d->ipError.isEmpty() ? QString() : ", " + d->ipError);
+        return Result::Failed;
+    }
+    const bool added = IpHistory::add(run.serial, d->title(), ip, error);
+    if (!error->isEmpty()) {
+        *error = "the public IP could not be stored, " + *error;
+        return Result::Failed;
+    }
+    if (added)
+        emit m_manager->ipHistoryChanged();
+    emit m_manager->logMessage("ok", QString("%1: public IP %2 %3").arg(d->title(), ip, added ? "stored" : "is already stored"));
+    return Result::Ok;
 }
 
 LoopRunner::Result LoopRunner::set(Run &run, const LoopStep &step, QString *error)

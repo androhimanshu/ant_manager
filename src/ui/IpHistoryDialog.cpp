@@ -103,7 +103,8 @@ void IpHistoryDialog::reload()
         for (int c = 0; c < 5; ++c)
             m_table->setItem(i, c, new QTableWidgetItem(cells[c]));
     }
-    m_count->setText(total > shown.size() ? QString("Newest %1 of %2").arg(shown.size()).arg(total)
+    m_count->setText(all.isEmpty() ? QString("Nothing stored yet. Use the Store IP step in a loop.")
+                     : total > shown.size() ? QString("Newest %1 of %2").arg(shown.size()).arg(total)
                      : total == 1         ? QString("1 address")
                                           : QString("%1 addresses").arg(total));
     m_open->setEnabled(!all.isEmpty());

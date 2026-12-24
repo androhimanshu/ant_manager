@@ -38,6 +38,7 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"wait", "Wait"},                  {"wait_page", "Wait for a page"},
     {"wait_text", "Wait for text"},   {"command", "Run a command"},
     {"sound", "Play a sound"},        {"set", "Set a variable"},
+    {"store_ip", "Store IP"},
 };
 
 static QPushButton *button(const QString &text, const QString &tip)
