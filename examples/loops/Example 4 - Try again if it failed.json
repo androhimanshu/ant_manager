@@ -1,0 +1,79 @@
+{
+    "name": "Example 4 - Try again if it failed",
+    "rounds": 3,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Close offer",
+            "seconds": 1
+        },
+        {
+            "type": "tap",
+            "text": "Close offer"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "tap",
+            "text": "Run check"
+        },
+        {
+            "type": "wait_text",
+            "text": "Result:",
+            "seconds": 10
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Result: failed",
+            "seconds": 0
+        },
+        {
+            "type": "tap",
+            "text": "Try again"
+        },
+        {
+            "type": "wait_text",
+            "text": "Result:",
+            "seconds": 10
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Result: passed",
+            "seconds": 0
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "tap",
+            "text": "Try again"
+        },
+        {
+            "type": "wait_text",
+            "text": "Result:",
+            "seconds": 10
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        }
+    ]
+}

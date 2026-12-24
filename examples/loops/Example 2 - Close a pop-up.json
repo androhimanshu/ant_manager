@@ -1,0 +1,37 @@
+{
+    "name": "Example 2 - Close a pop-up",
+    "rounds": 5,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Close offer",
+            "seconds": 1
+        },
+        {
+            "type": "tap",
+            "text": "Close offer"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "tap",
+            "text": "Count me"
+        },
+        {
+            "type": "wait_text",
+            "text": "Counted",
+            "seconds": 10
+        }
+    ]
+}

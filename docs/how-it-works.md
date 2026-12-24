@@ -176,6 +176,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/SettingsDialog.*` | Settings window |
 | `src/ui/Theme.*` | Colours, fonts, style sheet |
 | `resources/` | Fonts and their licence, small images |
+| `examples/` | Test page for loops, and loops that use it |
 | `legacy-python/` | The earlier Python version, not used |
 
 ## Making changes

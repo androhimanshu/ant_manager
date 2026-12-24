@@ -238,6 +238,30 @@ A new page takes a moment to open, so the If waits for its condition for up to *
 
 A condition that is already true on the old page counts immediately. **TEST THIS STEP** on an If shows the answer for the page that is open now. Removing one of the three rows removes all three, but keeps the steps in between.
 
+### Examples
+
+`examples/` has a test page and loops that use it. The page runs on this computer and reaches the phones through adb, so it works without internet and nobody else can open it. Start it with Python 3 and leave it running:
+
+```bash
+./examples/start-test-page.sh
+```
+
+Copy the loops, then open **LOOPS** again:
+
+```bash
+mkdir -p ~/.config/ant_manager/loops && cp -n examples/loops/*.json ~/.config/ant_manager/loops/
+```
+
+| Loop | Shows how to |
+|---|---|
+| Example 1 | Press Back if a button opened another site, and go on if it didn't |
+| Example 2 | Close a pop-up that only appears sometimes |
+| Example 3 | Fill in a form and wait for the answer |
+| Example 4 | Try up to twice more if the result is a failure, with an If inside an If |
+| Example 5 | Load a long list, then scroll through it |
+
+The page behaves at random, so the rounds take different paths.
+
 ### Running
 
 While a loop runs, the window shows how far it is:

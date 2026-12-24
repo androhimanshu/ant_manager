@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loop test page</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,">
+</head>
+<body>
+<h1>Loop test page</h1>
+<p>For trying out the loops of Ant Manager. Opened <b id="visits"></b> times.</p>
+
+<section><h2>1. Surprise</h2>
+<p>Opens the next page, or sometimes another site.</p>
+<button id="surprise">Surprise link</button></section>
+
+<section><h2>2. Pop-up</h2>
+<p>A pop-up covers this page about every second time it opens.</p>
+<button id="count">Count me</button><p class="result" id="counted"></p></section>
+
+<section><h2>3. Form</h2>
+<input id="name" aria-label="Your name" placeholder="Your name" autocomplete="off">
+<button id="send">Send form</button><p class="result" id="sent"></p></section>
+
+<section><h2>4. Check</h2>
+<p>Takes 1 to 3 seconds, and passes or fails at random.</p>
+<button id="check">Run check</button><p class="result" id="checked"></p><div id="again"></div></section>
+
+<section><h2>5. Long list</h2>
+<div id="list"></div><button id="more">Load more</button></section>
+
+<script>
+const $ = id => document.getElementById(id);
+// Counts are kept on the phone only.
+const next = key => { const n = Number(localStorage[key] || 0) + 1; localStorage[key] = n; return n; };
+$('visits').textContent = next('visits');
+
+$('surprise').onclick = () => {
+  // The same computer under another name, so it counts as another site.
+  location.href = Math.random() < .5 ? 'next.html' : `http://127.0.0.1:${location.port}/other.html`;
+};
+
+if (Math.random() < .5) {
+  const offer = document.createElement('div');
+  offer.id = 'offer';
+  offer.innerHTML = '<div><h2>Special offer!</h2><p>This pop-up is in the way.</p><button>Close offer</button></div>';
+  offer.querySelector('button').onclick = () => offer.remove();
+  document.body.append(offer);
+}
+$('count').onclick = () => { $('counted').textContent = `Counted ${next('count')}`; };
+
+$('send').onclick = () => {
+  const name = $('name').value.trim();
+  $('sent').textContent = name ? 'Sending…' : 'Please enter a name.';
+  if (name) setTimeout(() => { $('sent').textContent = `Thank you, ${name}!`; }, 1000);
+};
+
+function check() {
+  $('again').textContent = '';
+  $('checked').textContent = 'Working…';
+  setTimeout(() => {
+    const ok = Math.random() < .5;
+    $('checked').textContent = ok ? 'Result: passed' : 'Result: failed';
+    if (ok) return;
+    const b = document.createElement('button');
+    b.textContent = 'Try again';
+    b.onclick = check;
+    $('again').append(b);
+  }, 1000 + Math.random() * 2000);
+}
+$('check').onclick = check;
+
+let items = 0;
+function load() {
+  for (let i = 0; i < 10 && items < 30; ++i) {
+    const d = document.createElement('div');
+    d.className = 'item';
+    d.textContent = `Item ${++items}`;
+    $('list').append(d);
+  }
+  if (items === 30) { $('more').remove(); $('list').append('End of the list'); }
+}
+$('more').onclick = load;
+load();
+</script>
+</body>
+</html>

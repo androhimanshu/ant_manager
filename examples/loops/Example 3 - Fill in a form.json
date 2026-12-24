@@ -1,0 +1,45 @@
+{
+    "name": "Example 3 - Fill in a form",
+    "rounds": 3,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Close offer",
+            "seconds": 1
+        },
+        {
+            "type": "tap",
+            "text": "Close offer"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "tap",
+            "text": "Your name"
+        },
+        {
+            "type": "type",
+            "text": "Ant Manager"
+        },
+        {
+            "type": "tap",
+            "text": "Send form"
+        },
+        {
+            "type": "wait_text",
+            "text": "Thank you",
+            "seconds": 10
+        }
+    ]
+}

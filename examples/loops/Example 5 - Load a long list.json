@@ -1,0 +1,56 @@
+{
+    "name": "Example 5 - Load a long list",
+    "rounds": 1,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Close offer",
+            "seconds": 1
+        },
+        {
+            "type": "tap",
+            "text": "Close offer"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "tap",
+            "text": "Load more"
+        },
+        {
+            "type": "wait_text",
+            "text": "Item 20",
+            "seconds": 10
+        },
+        {
+            "type": "tap",
+            "text": "Load more"
+        },
+        {
+            "type": "wait_text",
+            "text": "End of the list",
+            "seconds": 10
+        },
+        {
+            "type": "swipe",
+            "direction": "up",
+            "count": 4
+        },
+        {
+            "type": "swipe",
+            "direction": "down",
+            "count": 2
+        }
+    ]
+}
