@@ -18,6 +18,8 @@ add_executable(ant-manager
   src/Adb.h src/Adb.cpp
   src/Touch.h src/Touch.cpp
   src/DeviceManager.h src/DeviceManager.cpp
+  src/Loop.h src/Loop.cpp
+  src/LoopRunner.h src/LoopRunner.cpp
   src/PageWatcher.h src/PageWatcher.cpp
   src/ApiServer.h src/ApiServer.cpp
   src/Sound.h src/Sound.cpp
@@ -28,6 +30,7 @@ add_executable(ant-manager
   src/ui/NetworkView.h src/ui/NetworkView.cpp
   src/ui/SettingsDialog.h src/ui/SettingsDialog.cpp
   src/ui/TouchDialog.h src/ui/TouchDialog.cpp
+  src/ui/LoopsDialog.h src/ui/LoopsDialog.cpp
   src/ui/MainWindow.h src/ui/MainWindow.cpp
   resources/resources.qrc
 )

@@ -33,6 +33,9 @@ Reply parseReply(const QString &output);
 // Turns the answer to list or find into one object per element.
 QJsonArray parseElements(const QString &text);
 
+// Quotes text for the phone's shell.
+QString quoted(QString text);
+
 Reply run(const QString &serial, const QString &shellCommand);
 
 } // namespace Touch

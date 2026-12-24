@@ -59,7 +59,11 @@ PhoneModule::PhoneModule(const QString &serial, QWidget *parent) : PanelModule(p
     m_touch = new QPushButton("TOUCH");
     m_touch->setToolTip("See what is on Chromium's screen, and tap, swipe and type there");
     connect(m_touch, &QPushButton::clicked, this, [this] { emit touchRequested(m_serial); });
-    for (QPushButton *b : {m_toggle, m_cycle, m_touch}) {
+    m_loop = new QPushButton("LOOP");
+    connect(m_loop, &QPushButton::clicked, this, [this] {
+        m_looping ? emit loopStopRequested(m_serial) : emit loopRequested(m_serial);
+    });
+    for (QPushButton *b : {m_toggle, m_cycle, m_touch, m_loop}) {
         b->setObjectName("small");
         b->setCursor(Qt::PointingHandCursor);
         row->addWidget(b, 1);
@@ -153,9 +157,15 @@ void PhoneModule::updateFrom(const Device &d)
                         QDateTime::fromMSecsSinceEpoch(d.lastTime).toString("HH:mm"));
     }
 
-    if (d.busy) {
+    if (d.online() && d.loop.running) {
+        note = d.loop.text;
+        noteColor = Legend;
+    } else if (d.busy) {
         note = d.busyText;
         noteColor = Legend;
+    } else if (d.online() && !d.loop.text.isEmpty()) {
+        note = d.loop.text;
+        noteColor = d.loop.failed ? Amber : LegendDim;
     }
     m_note->setText(note);
     m_note->setToolTip(tip);
@@ -172,4 +182,8 @@ void PhoneModule::updateFrom(const Device &d)
     m_toggle->setEnabled(ready);
     m_cycle->setEnabled(ready);
     m_touch->setEnabled(d.online());
+    m_looping = d.loop.running;
+    m_loop->setText(m_looping ? "STOP" : "LOOP");
+    m_loop->setToolTip(m_looping ? "Stop the loop after the current step" : "Make or start a loop for this phone");
+    m_loop->setEnabled(d.online() || m_looping);
 }

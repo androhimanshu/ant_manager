@@ -1,0 +1,52 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+// One instruction of a loop. Only the fields that its type uses matter.
+struct LoopStep {
+    static const QStringList kTypes;   // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text
+    static const QStringList kOnFail;  // stop, retry, skip
+
+    QString type = "tap";
+    QString text;             // address, name, typed text, or what to wait for
+    int index = 1;            // tap: which of several matches
+    int x = 0, y = 0;         // tap_at
+    QString direction = "up"; // swipe
+    int count = 1;            // swipe
+    QString key = "back";     // key: back or enter
+    double seconds = 20;      // wait: how long. open, wait_page, wait_text: time limit
+    QString onFail = "stop";
+
+    // For people. Typed text is only included if showTyped is set, as it can be private.
+    QString describe(bool showTyped = false) const;
+    // Empty if the step can be run, or what is wrong with it.
+    QString problem() const;
+    QJsonObject toJson() const;
+    static LoopStep fromJson(const QJsonObject &o);
+};
+
+struct Loop {
+    static constexpr int kMaxSteps = 200, kMaxRounds = 100000;
+
+    QString name;
+    int rounds = 1;           // 0 = until stopped
+    double pause = 2;         // seconds between rounds
+    QList<LoopStep> steps;
+
+    QString problem() const;
+    QJsonObject toJson() const;
+    static Loop fromJson(const QJsonObject &o);
+};
+
+// Loops are files in ~/.config/ant_manager/loops, one JSON object each.
+namespace LoopStore {
+QString directory();
+QString nameProblem(const QString &name);
+QStringList names();
+bool load(const QString &name, Loop *loop, QString *error);
+bool save(const Loop &loop, QString *error);
+bool remove(const QString &name);
+} // namespace LoopStore

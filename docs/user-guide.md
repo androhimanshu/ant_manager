@@ -9,6 +9,7 @@
 - [Public IP](#public-ip)
 - [Open page](#open-page)
 - [Touch control](#touch-control)
+- [Loops](#loops)
 - [Sounds](#sounds)
 - [Settings](#settings)
 - [Run without a window](#run-without-a-window)
@@ -84,6 +85,7 @@ The header shows how many phones are online and in airplane mode, the server add
 | COPY URL | Copies the server address |
 | STOP SERVER / START SERVER | Turns the API server off or on. The dashboard keeps working either way. |
 | API HELP | Shows ready-to-use `curl` commands with your address, key and a real serial |
+| LOOPS | Opens [loops](#loops) |
 | SETTINGS | Opens [Settings](#settings) |
 
 ### All phones bar
@@ -115,6 +117,7 @@ Each box shows the phone's name, the [page open in Chromium](#open-page), serial
 | CYCLE | Turns airplane mode on, waits, then turns it off |
 | Public IP | Checks the address again |
 | TOUCH | Opens [touch control](#touch-control) for this phone |
+| LOOP | Opens [loops](#loops) for this phone. While a loop runs, this is **STOP**. |
 
 Hover over an amber message or the IP display for more detail.
 
@@ -181,6 +184,40 @@ The list is read again about a second after each tap, swipe or typed text. If th
 A row without a name, or with the same name as another row, is tapped at the position in the list. It must be on screen.
 
 The log shows what was tapped, but never the text you typed. Airplane mode and touch commands for the same phone wait for each other.
+
+## Loops
+
+A loop is a list of steps that runs on a phone from top to bottom, a set number of times or until you stop it. Like touch control, it needs the custom Chromium build. **LOOPS** opens the window.
+
+1. Press **NEW** and give the loop a name.
+2. Press **ADD STEP** for each instruction. New steps go below the selected one. An amber step still needs something filled in.
+3. Select a step to change it. **TEST THIS STEP** runs only that step.
+4. Set the number of rounds, or tick **Until I stop it**.
+5. Choose the phone and press **START**. This also saves the loop.
+
+| Step | What it does |
+|---|---|
+| Open an address | Empties the loop's tab, opens the address and waits until the page has a title |
+| Tap text | Finds something by its text, scrolls to it and taps it. **Match** chooses between several with the same text. |
+| Tap coordinates | Taps a point on the screen. It moves with scrolling, the keyboard and the screen size, so prefer text. |
+| Swipe | Up moves further down the page |
+| Type | Types into the text box that has the focus. Tap the text box first. |
+| Press a key | Back or Enter, only while Chromium is in front |
+| Wait | Waits a fixed time |
+| Wait for a page | Waits until the address contains a text |
+| Wait for text | Waits until a text is on the page, on or off screen |
+
+**PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
+
+After a tap that loads something, add a **Wait for** step. The next step then starts as soon as the page is ready. Choose a text that isn't on the page before.
+
+**If it fails** decides what happens when a step doesn't work: stop the loop, try twice more, or skip the step. The loop always stops if the phone is disconnected. The reason is shown in the window and in the log.
+
+**STOP** lets the current step finish first. Each phone runs one loop at a time, and different phones can run loops at once. Closing the app stops all loops. Changing a loop doesn't affect one that is running.
+
+Loops are files in `~/.config/ant_manager/loops`, which you can copy or back up. **Typed text is saved in them unencrypted, so don't put passwords in loops.** It is not written to the log.
+
+If Chromium doesn't report the number of its tab, a loop that types leaves about one more open tab per round. See [Troubleshooting](troubleshooting.md#loops).
 
 ## Sounds
 
@@ -291,7 +328,7 @@ The app has no fixed limit. It was tested with 200 simulated phones, and with 3 
 
 ## Security
 
-Anyone who can reach the server can control airplane mode on your phones, see their serial numbers and public IPs, and make your computer connect to ADB addresses. With an API key set, anyone who has the key can also see their addresses, and read and use the pages open in Chromium, including ones where the phone is signed in. Without a key, the server refuses touch commands and doesn't give out page addresses. To protect it:
+Anyone who can reach the server can control airplane mode on your phones, see their serial numbers and public IPs, and make your computer connect to ADB addresses. With an API key set, anyone who has the key can also see their addresses, run your loops, and read and use the pages open in Chromium, including ones where the phone is signed in. Without a key, the server refuses touch commands and loops, and doesn't give out page addresses. To protect it:
 
 - **Set an API key** if others use your network.
 - **Listen only on this computer** if nothing else needs access: set the address to `127.0.0.1`.

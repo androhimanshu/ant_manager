@@ -3,7 +3,9 @@
 #include "../Adb.h"
 #include "../ApiServer.h"
 #include "../DeviceManager.h"
+#include "../LoopRunner.h"
 #include "../Sound.h"
+#include "LoopsDialog.h"
 #include "NetworkView.h"
 #include "SettingsDialog.h"
 #include "Theme.h"
@@ -47,8 +49,8 @@ static QIcon appIcon()
 }
 
 
-MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, QWidget *parent)
-    : QMainWindow(parent), m_cfg(Config::load()), m_manager(manager), m_server(server)
+MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *runner, QWidget *parent)
+    : QMainWindow(parent), m_cfg(Config::load()), m_manager(manager), m_server(server), m_runner(runner)
 {
     setWindowTitle("Ant Manager");
     setWindowIcon(appIcon());
@@ -70,6 +72,7 @@ MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, QWidget *paren
     connect(m_manager, &DeviceManager::actionFinished, this, &MainWindow::onAction);
     connect(m_manager, &DeviceManager::batchFinished, this, &MainWindow::onBatch);
     connect(m_manager, &DeviceManager::touchFinished, this, &MainWindow::onTouch);
+    connect(m_runner, &LoopRunner::finished, this, [this](const QString &, bool ok) { beep(ok); });
     connect(m_server, &ApiServer::requestHandled, this,
             [this](const QString &client, const QString &method, const QString &path, int code) {
                 ++m_requests;
@@ -132,7 +135,10 @@ void MainWindow::build()
     connect(api, &QPushButton::clicked, this, &MainWindow::showApiHelp);
     auto *settings = new QPushButton("SETTINGS");
     connect(settings, &QPushButton::clicked, this, &MainWindow::openSettings);
-    for (QPushButton *b : {m_copy, m_serverBtn, api, settings}) {
+    auto *loops = new QPushButton("LOOPS");
+    loops->setToolTip("Lists of steps that run on a phone again and again");
+    connect(loops, &QPushButton::clicked, this, [this] { openLoops({}); });
+    for (QPushButton *b : {m_copy, m_serverBtn, api, loops, settings}) {
         b->setObjectName("quiet");
         b->setCursor(Qt::PointingHandCursor);
         hdr->addWidget(b);
@@ -196,6 +202,8 @@ void MainWindow::build()
     m_network = new NetworkView;
     connect(m_network, &NetworkView::actionRequested, m_manager, &DeviceManager::performAsync);
     connect(m_network, &NetworkView::ipCheckRequested, this, [this](const QString &s) { m_manager->checkPublicIpAsync(s, 0); });
+    connect(m_network, &NetworkView::loopRequested, this, &MainWindow::openLoops);
+    connect(m_network, &NetworkView::loopStopRequested, m_runner, &LoopRunner::stop);
     connect(m_network, &NetworkView::touchRequested, this, &MainWindow::openTouch);
     wl->addWidget(m_network, 1);
     m_empty = new QLabel("No phones found. Plug a phone in over USB with USB debugging turned on, "
@@ -219,6 +227,7 @@ void MainWindow::build()
     ll->addLayout(lh);
     m_display = new QTextBrowser;
     m_display->setObjectName("display");
+    m_display->document()->setMaximumBlockCount(5000);  // loops can run for days
     connect(clear, &QPushButton::clicked, m_display, &QTextBrowser::clear);
     ll->addWidget(m_display);
     split->addWidget(logw);
@@ -236,6 +245,8 @@ void MainWindow::build()
 void MainWindow::render(const DeviceList &devices)
 {
     m_network->setDevices(devices);
+    if (m_loops)
+        m_loops->setDevices(devices);
     m_empty->setVisible(devices.isEmpty());
 
     int online = 0, air = 0;
@@ -292,6 +303,19 @@ void MainWindow::onTouch(const QJsonObject &r)
     log(ok ? "ok" : "fault", QString("%1: %2").arg(r.value("device").toString(),
         ok ? r.value("reply").toString()
            : r.value("command").toString() + " failed. " + r.value("error").toString()));
+}
+
+void MainWindow::openLoops(const QString &serial)
+{
+    if (!m_loops) {
+        m_loops = new LoopsDialog(m_manager, m_runner, this);
+        m_loops->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    if (!serial.isEmpty())
+        m_loops->selectPhone(serial);
+    m_loops->show();
+    m_loops->raise();
+    m_loops->activateWindow();
 }
 
 void MainWindow::openTouch(const QString &serial)
@@ -373,6 +397,7 @@ void MainWindow::showApiHelp()
         QString("curl%1 %2/api/devices/%3/ip").arg(key, base, serial),
         QString("curl%1 %2/api/devices/%3/url").arg(key, base, serial),
         QString("curl%1 -N %2/api/urls/stream").arg(key, base),
+        QString("curl%1 -X POST '%2/api/devices/%3/loop/start?name=My loop'").arg(key, base, serial).replace("My loop", "My%20loop"),
         QString("curl%1 %2/api/devices/%3/list").arg(key, base, serial),
         QString("curl%1 -X POST %2/api/devices/%3/tap -d '{\"text\": \"Sign in\"}'").arg(key, base, serial),
         QString("curl%1 -X POST %2/api/all/toggle").arg(key, base),
@@ -383,7 +408,7 @@ void MainWindow::showApiHelp()
     box.setWindowTitle("API help");
     box.setText("Send these requests from any device on your network. GET works as well as POST, "
                 "so a plain link can trigger an action. Add ip=1 to wait for the phone's new public IP. "
-                "Reading URLs, and touch commands such as list and tap, need an API key.");
+                "Reading URLs, loops, and touch commands such as list and tap, need an API key.");
     box.setInformativeText(QString("<pre style='font-family:\"%1\"'>%2</pre>").arg(Mono, text.toHtmlEscaped()));
     QPushButton *copy = box.addButton("Copy examples", QMessageBox::ActionRole);
     box.addButton(QMessageBox::Close);
@@ -413,6 +438,10 @@ void MainWindow::openSettings()
 
 void MainWindow::closeEvent(QCloseEvent *e)
 {
+    if (m_loops && !m_loops->close()) {  // it has unsaved changes
+        e->ignore();
+        return;
+    }
     m_timer->stop();
     m_server->stop();
     QMainWindow::closeEvent(e);

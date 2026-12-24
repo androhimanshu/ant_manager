@@ -7,6 +7,7 @@
 #include <QThreadPool>
 
 class DeviceManager;
+class LoopRunner;
 class QTimer;
 struct Page;
 class QTcpServer;
@@ -19,7 +20,7 @@ class ApiServer : public QObject
 {
     Q_OBJECT
 public:
-    ApiServer(DeviceManager *manager, QObject *parent = nullptr);
+    ApiServer(DeviceManager *manager, LoopRunner *runner, QObject *parent = nullptr);
     ~ApiServer() override;
 
     bool start(const QString &host, quint16 port, const QString &apiKey, QString *error);
@@ -44,6 +45,7 @@ private:
                const QString &path);
 
     DeviceManager *m_manager;
+    LoopRunner *m_runner;
     QTcpServer *m_server = nullptr;
     QString m_host, m_apiKey;
     quint16 m_port = 0;

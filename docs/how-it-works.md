@@ -101,6 +101,14 @@ Chromium does the work. The custom build receives broadcasts, which only adb may
 
 Closing the app waits for a running command, which can take up to 65 seconds if Chromium is still searching for something to tap.
 
+## Loops
+
+`Loop` is a list of steps with its JSON form and checks. `LoopStore` keeps loops as files. `LoopRunner` runs each on its own thread and uses the same `DeviceManager` methods as the rest of the app. The phone's lock is held for one step at a time, so other commands can run between steps.
+
+**Opening an address** first loads `about:blank`. Otherwise the next step could find what it looks for on the old page, such as the result of the previous round. The page counts as loaded when `PageWatcher` reports a title for it.
+
+**Reusing one tab:** Chromium reuses the tab it opened for the same application id, but forgets the id once text is typed in the tab. The runner therefore remembers the tab's number from `PageWatcher` and names it when opening the next page. Chromium also checks the address, so it never overwrites another tab.
+
 ## Threads
 
 | Where | Runs | Limit |
@@ -108,6 +116,7 @@ Closing the app waits for a running command, which can take up to 65 seconds if 
 | Main thread | Window, HTTP sockets, timers | 1 |
 | `DeviceManager::m_pool` | Dashboard actions and scans | 64 |
 | `DeviceManager::m_ipPool` | Automatic public IP lookups | 64 |
+| `LoopRunner::m_pool` | Running loops | 256 |
 | `ApiServer::m_pool` | API actions and lookups | 64 |
 | Temporary `std::thread`s | One per phone during a scan or a group action | One per phone |
 
@@ -150,6 +159,8 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/DeviceManager.*` | Phone list, actions, scans, IP checks |
 | `src/Touch.*` | Touch commands: builds them, and reads Chromium's answers |
 | `src/PageWatcher.*` | Follows the page open in Chromium on each phone |
+| `src/Loop.*` | Loops, their steps and their files |
+| `src/LoopRunner.*` | Runs loops |
 | `src/ApiServer.*` | HTTP server and routes |
 | `src/Config.*` | Settings file |
 | `src/Sound.*` | Creates and plays the beeps |
@@ -158,6 +169,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/PhoneModule.*` | One phone's box |
 | `src/ui/Widgets.*` | Phone icon, IP display, panel background |
 | `src/ui/TouchDialog.*` | Touch control window |
+| `src/ui/LoopsDialog.*` | Loops window |
 | `src/ui/SettingsDialog.*` | Settings window |
 | `src/ui/Theme.*` | Colours, fonts, style sheet |
 | `resources/` | Fonts and their licence |

@@ -10,6 +10,8 @@
 
 class ApiServer;
 class DeviceManager;
+class LoopRunner;
+class LoopsDialog;
 class NetworkView;
 class QCheckBox;
 class QLabel;
@@ -23,7 +25,7 @@ class MainWindow : public QMainWindow
 {
     Q_OBJECT
 public:
-    MainWindow(DeviceManager *manager, ApiServer *server, QWidget *parent = nullptr);
+    MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *runner, QWidget *parent = nullptr);
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -41,12 +43,15 @@ private:
     void connectWifi();
     void showApiHelp();
     void openSettings();
+    void openLoops(const QString &serial);
     void openTouch(const QString &serial);
     void onTouch(const QJsonObject &r);
 
     Config m_cfg;
     DeviceManager *m_manager;
     ApiServer *m_server;
+    LoopRunner *m_runner;
+    QPointer<LoopsDialog> m_loops;
     int m_requests = 0;
 
     QTimer *m_timer;

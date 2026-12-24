@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QMutexLocker>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QThread>
 #include <algorithm>
@@ -78,6 +79,18 @@ void DeviceManager::setPage(const QString &serial, const Page &page)
         }  // else the phone was unplugged: tell those who follow its page
     }
     emit pageChanged(serial, page);
+    emitDevices();
+}
+
+void DeviceManager::setLoop(const QString &serial, const LoopInfo &loop)
+{
+    {
+        QMutexLocker l(&m_lock);
+        auto it = m_devices.find(serial);
+        if (it == m_devices.end())
+            return;
+        it->loop = loop;
+    }
     emitDevices();
 }
 
@@ -498,6 +511,60 @@ QJsonObject DeviceManager::touch(const QString &serial, const QString &command, 
     if (input)
         emit touchFinished(res);
     return res;
+}
+
+// Runs a shell command that changes something on the phone.
+bool DeviceManager::runInput(const QString &serial, const QString &busyText, const QString &shellCommand,
+                             QString *error)
+{
+    const auto d = get(serial);
+    if (!d || !d->online()) {
+        *error = "the phone is not connected";
+        return false;
+    }
+    auto lock = deviceLock(serial);
+    QMutexLocker dl(lock.get());
+    if (m_stopping.loadAcquire()) {
+        *error = "Ant Manager is closing";
+        return false;
+    }
+    setBusy(serial, true, busyText);
+    const Adb::Result r = Adb::shell(serial, shellCommand);
+    setBusy(serial, false);
+    // `am` reports most problems in its output only.
+    const QString out = r.out + '\n' + r.err;
+    static const QRegularExpression problem("^(Error|Exception|java\\.)", QRegularExpression::MultilineOption);
+    if (r.started && !r.timedOut && r.code == 0 && !out.contains(problem))
+        return true;
+    *error = r.timedOut || !r.started ? r.err : out.trimmed().section('\n', -1).left(200);
+    return false;
+}
+
+bool DeviceManager::openUrl(const QString &serial, const QString &url, int tab, QString *error)
+{
+    // Chromium reuses the tab that it opened for the same application id, but
+    // only until text is typed in it. After that, it has to be told which tab.
+    // It checks the address too, so that no other tab is ever overwritten.
+    QString reuse;
+    const auto d = get(serial);
+    if (d && tab >= 0 && d->page.tab == tab)
+        reuse = QString(" --ei REUSE_TAB_MATCHING_ID %1 --es REUSE_TAB_ORIGINAL_URL ").arg(tab) + Touch::quoted(d->page.url);
+    return runInput(serial, "Opening a page…",
+                    "am start -a android.intent.action.VIEW -p org.chromium.chrome"
+                    " --es com.android.browser.application_id ant_manager" + reuse + " -d " + Touch::quoted(url) + " 2>&1",
+                    error);
+}
+
+bool DeviceManager::pressKey(const QString &serial, const QString &key, QString *error)
+{
+    // Unlike taps, keys go to whatever app is in front.
+    const auto d = get(serial);
+    if (d && d->online() && !(d->page.known && d->page.foreground)) {
+        *error = "Chromium is not in the foreground";
+        return false;
+    }
+    return runInput(serial, "Pressing a key…",
+                    QString("input keyevent ") + (key == "enter" ? "KEYCODE_ENTER" : "KEYCODE_BACK"), error);
 }
 
 // ----------------------------------------------------------------- async

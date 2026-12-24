@@ -1,0 +1,679 @@
+#include "LoopsDialog.h"
+
+#include "../DeviceManager.h"
+#include "../LoopRunner.h"
+#include "Theme.h"
+#include "Widgets.h"
+
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+using namespace Theme;
+
+static const struct { const char *type, *name; } kTypeNames[] = {
+    {"open", "Open an address"},       {"tap", "Tap text"},
+    {"tap_at", "Tap coordinates"},     {"swipe", "Swipe"},
+    {"type", "Type"},                  {"key", "Press a key"},
+    {"wait", "Wait"},                  {"wait_page", "Wait for a page"},
+    {"wait_text", "Wait for text"},
+};
+
+static QPushButton *button(const QString &text, const QString &tip)
+{
+    auto *b = new QPushButton(text);
+    b->setToolTip(tip);
+    b->setAutoDefault(false);
+    return b;
+}
+
+LoopsDialog::LoopsDialog(DeviceManager *manager, LoopRunner *runner, QWidget *parent)
+    : QDialog(parent), m_manager(manager), m_runner(runner)
+{
+    setWindowTitle("Loops");
+    resize(980, 640);
+    auto *lay = new QVBoxLayout(this);
+    lay->setContentsMargins(16, 16, 16, 16);
+    lay->setSpacing(12);
+    auto *row = new QHBoxLayout;
+    row->setSpacing(16);
+    row->addWidget(buildLoops(), 2);
+    row->addWidget(buildSteps(), 4);
+    row->addWidget(buildStepForm(), 3);
+    lay->addLayout(row, 1);
+    lay->addWidget(buildRunBar());
+
+    connect(m_runner, &LoopRunner::changed, this, [this](const QString &serial) {
+        if (serial == phone())
+            updateRun();
+    });
+    setDevices(m_manager->snapshot());
+    const QStringList names = LoopStore::names();
+    reloadNames(names.value(0));
+    if (names.isEmpty())
+        newLoop();
+}
+
+// ------------------------------------------------------------------ layout
+QWidget *LoopsDialog::buildLoops()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->addWidget(makeLegend("Loops", 10, LegendDim));
+    m_names = new QListWidget;
+    m_names->setObjectName("elements");
+    connect(m_names, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item, QListWidgetItem *before) {
+        if (!item || item->text() == m_savedName)
+            return;
+        if (!askToSave()) {
+            const QSignalBlocker b(m_names);
+            m_names->setCurrentItem(before);
+            return;
+        }
+        Loop loop;
+        QString error;
+        if (LoopStore::load(item->text(), &loop, &error)) {
+            showLoop(loop);
+            message({}, true);
+        } else {
+            message(error, false);
+        }
+    });
+    lay->addWidget(m_names, 1);
+    auto *row = new QHBoxLayout;
+    auto *add = button("NEW", "Start a new loop");
+    connect(add, &QPushButton::clicked, this, [this] {
+        if (askToSave())
+            newLoop();
+    });
+    m_delete = button("DELETE", "Delete this loop");
+    connect(m_delete, &QPushButton::clicked, this, &LoopsDialog::deleteLoop);
+    row->addWidget(add);
+    row->addWidget(m_delete);
+    lay->addLayout(row);
+    return w;
+}
+
+QWidget *LoopsDialog::buildSteps()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    lay->setContentsMargins(0, 0, 0, 0);
+    auto *top = new QHBoxLayout;
+    m_name = new QLineEdit;
+    m_name->setPlaceholderText("Name of the loop");
+    m_name->setMaxLength(60);
+    connect(m_name, &QLineEdit::textEdited, this, [this] { setDirty(true); });
+    m_save = button("SAVE", "Save this loop");
+    connect(m_save, &QPushButton::clicked, this, &LoopsDialog::save);
+    top->addWidget(m_name, 1);
+    top->addWidget(m_save);
+    lay->addLayout(top);
+
+    auto *repeat = new QHBoxLayout;
+    repeat->addWidget(new QLabel("Rounds"));
+    m_rounds = new QSpinBox;
+    m_rounds->setRange(1, Loop::kMaxRounds);
+    repeat->addWidget(m_rounds);
+    m_forever = new QCheckBox("Until I stop it");
+    repeat->addWidget(m_forever);
+    repeat->addStretch();
+    repeat->addWidget(new QLabel("Pause between"));
+    m_pause = new QDoubleSpinBox;
+    m_pause->setRange(0, 3600);
+    m_pause->setDecimals(1);
+    m_pause->setSuffix(" s");
+    repeat->addWidget(m_pause);
+    lay->addLayout(repeat);
+    connect(m_rounds, &QSpinBox::valueChanged, this, [this] { setDirty(true); });
+    connect(m_pause, &QDoubleSpinBox::valueChanged, this, [this] { setDirty(true); });
+    connect(m_forever, &QCheckBox::toggled, this, [this](bool on) {
+        m_rounds->setEnabled(!on);
+        setDirty(true);
+    });
+
+    m_steps = new QListWidget;
+    m_steps->setObjectName("elements");
+    connect(m_steps, &QListWidget::currentRowChanged, this, [this] { showStep(); });
+    lay->addWidget(m_steps, 1);
+
+    auto *row = new QHBoxLayout;
+    auto *add = button("ADD STEP", "Add a step below the selected one");
+    auto *menu = new QMenu(add);
+    for (const auto &t : kTypeNames)
+        menu->addAction(t.name, this, [this, type = QString(t.type)] { addStep(type); });
+    add->setMenu(menu);
+    m_up = button("UP", "Move the step up");
+    m_down = button("DOWN", "Move the step down");
+    m_remove = button("REMOVE", "Remove the step");
+    connect(m_up, &QPushButton::clicked, this, [this] { moveStep(-1); });
+    connect(m_down, &QPushButton::clicked, this, [this] { moveStep(1); });
+    connect(m_remove, &QPushButton::clicked, this, &LoopsDialog::removeStep);
+    row->addWidget(add);
+    row->addStretch();
+    for (QPushButton *b : {m_up, m_down, m_remove})
+        row->addWidget(b);
+    lay->addLayout(row);
+    return w;
+}
+
+QWidget *LoopsDialog::buildStepForm()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->addWidget(makeLegend("Selected step", 10, LegendDim));
+    m_form = new QFormLayout;
+    m_form->setSpacing(10);
+    m_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    m_type = new QComboBox;
+    for (const auto &t : kTypeNames)
+        m_type->addItem(t.name, t.type);
+    m_text = new QLineEdit;
+    m_index = new QSpinBox;
+    m_index->setRange(1, 1000);
+    m_index->setToolTip("If several things on the page have this text: which one");
+    m_x = new QSpinBox;
+    m_y = new QSpinBox;
+    for (QSpinBox *s : {m_x, m_y})
+        s->setRange(0, 10000);
+    m_direction = new QComboBox;
+    m_direction->addItem("Up, further down the page", "up");
+    m_direction->addItem("Down, further up the page", "down");
+    m_count = new QSpinBox;
+    m_count->setRange(1, 100);
+    m_key = new QComboBox;
+    m_key->addItem("Back", "back");
+    m_key->addItem("Enter", "enter");
+    m_seconds = new QDoubleSpinBox;
+    m_seconds->setRange(0, 3600);
+    m_seconds->setDecimals(1);
+    m_seconds->setSuffix(" s");
+    m_onFail = new QComboBox;
+    m_onFail->addItem("Stop the loop", "stop");
+    m_onFail->addItem("Try twice more, then stop", "retry");
+    m_onFail->addItem("Skip the step", "skip");
+    m_form->addRow("Do", m_type);
+    m_form->addRow("Text", m_text);
+    m_form->addRow("Match", m_index);
+    m_form->addRow("X", m_x);
+    m_form->addRow("Y", m_y);
+    m_form->addRow("Direction", m_direction);
+    m_form->addRow("Times", m_count);
+    m_form->addRow("Key", m_key);
+    m_form->addRow("Time", m_seconds);
+    m_form->addRow("If it fails", m_onFail);
+    lay->addLayout(m_form);
+
+    connect(m_type, &QComboBox::currentIndexChanged, this, [this] {
+        if (m_loading)
+            return;
+        readStep();
+        showStep();
+    });
+    connect(m_text, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
+    for (QSpinBox *s : {m_index, m_x, m_y, m_count})
+        connect(s, &QSpinBox::valueChanged, this, &LoopsDialog::readStep);
+    connect(m_seconds, &QDoubleSpinBox::valueChanged, this, &LoopsDialog::readStep);
+    for (QComboBox *c : {m_direction, m_key, m_onFail})
+        connect(c, &QComboBox::currentIndexChanged, this, &LoopsDialog::readStep);
+
+    m_pick = button("PICK FROM SCREEN", "Choose from what the phone shows now");
+    connect(m_pick, &QPushButton::clicked, this, &LoopsDialog::pick);
+    m_test = button("TEST THIS STEP", "Run only this step, once, on the phone below");
+    connect(m_test, &QPushButton::clicked, this, [this] {
+        const int row = m_steps->currentRow();
+        if (row < 0)
+            return;
+        Loop one;
+        one.name = "test of step " + QString::number(row + 1);
+        one.steps = {m_loop.steps[row]};
+        run(one);
+    });
+    lay->addSpacing(6);
+    lay->addWidget(m_pick);
+    lay->addWidget(m_test);
+    lay->addStretch();
+    return w;
+}
+
+QWidget *LoopsDialog::buildRunBar()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    lay->setContentsMargins(0, 0, 0, 0);
+    m_message = new QLabel;
+    m_message->setWordWrap(true);
+    m_message->setTextFormat(Qt::PlainText);
+    lay->addWidget(m_message);
+    auto *row = new QHBoxLayout;
+    row->addWidget(new QLabel("Phone"));
+    m_phone = new QComboBox;
+    m_phone->setMinimumWidth(220);
+    connect(m_phone, &QComboBox::currentIndexChanged, this, &LoopsDialog::updateRun);
+    row->addWidget(m_phone);
+    m_start = button("START", "Save this loop and run it on the phone");
+    connect(m_start, &QPushButton::clicked, this, [this] {
+        if (save())
+            run(m_loop);
+    });
+    m_stop = button("STOP", "Stop after the current step");
+    connect(m_stop, &QPushButton::clicked, this, [this] { m_runner->stop(phone()); });
+    row->addWidget(m_start);
+    row->addWidget(m_stop);
+    m_progress = new QLabel;
+    m_progress->setWordWrap(true);
+    m_progress->setTextFormat(Qt::PlainText);
+    m_progress->setMinimumHeight(34);
+    row->addWidget(m_progress, 1);
+    lay->addLayout(row);
+    return w;
+}
+
+// ------------------------------------------------------------------- loops
+void LoopsDialog::reloadNames(const QString &select)
+{
+    {
+        const QSignalBlocker b(m_names);
+        m_names->clear();
+        m_names->addItems(LoopStore::names());
+        m_names->setCurrentRow(-1);
+    }
+    for (int i = 0; i < m_names->count(); ++i)
+        if (m_names->item(i)->text() == select)
+            m_names->setCurrentRow(i);
+}
+
+void LoopsDialog::showLoop(const Loop &loop)
+{
+    m_loop = loop;
+    m_savedName = loop.name;
+    m_loading = true;
+    m_name->setText(loop.name);
+    m_forever->setChecked(loop.rounds == 0);
+    m_rounds->setEnabled(loop.rounds != 0);
+    m_rounds->setValue(qMax(1, loop.rounds));
+    m_pause->setValue(loop.pause);
+    m_loading = false;
+    refreshStepList();
+    selectStep(loop.steps.isEmpty() ? -1 : 0);
+    setDirty(false);
+}
+
+void LoopsDialog::newLoop()
+{
+    {
+        const QSignalBlocker b(m_names);
+        m_names->setCurrentRow(-1);
+        m_names->clearSelection();
+    }
+    showLoop({});
+    message("Give the loop a name and add its steps. Typed text is saved unencrypted, so don't use passwords.", true);
+    m_name->setFocus();
+}
+
+void LoopsDialog::deleteLoop()
+{
+    if (m_savedName.isEmpty())
+        return newLoop();
+    if (QMessageBox::question(this, "Delete loop", QString("Delete the loop \"%1\"? This can't be undone.").arg(m_savedName))
+        != QMessageBox::Yes)
+        return;
+    LoopStore::remove(m_savedName);
+    setDirty(false);
+    m_savedName.clear();
+    const QStringList names = LoopStore::names();
+    reloadNames(names.value(0));
+    if (names.isEmpty())
+        newLoop();
+}
+
+bool LoopsDialog::save()
+{
+    m_loop.name = m_name->text().trimmed();
+    m_loop.rounds = m_forever->isChecked() ? 0 : m_rounds->value();
+    m_loop.pause = m_pause->value();
+    QString error = LoopStore::nameProblem(m_loop.name);
+    if (error.isEmpty())
+        error = m_loop.problem();
+    if (error.isEmpty() && m_loop.name != m_savedName && LoopStore::names().contains(m_loop.name)
+        && QMessageBox::question(this, "Replace loop",
+                                 QString("There already is a loop \"%1\". Replace it?").arg(m_loop.name))
+               != QMessageBox::Yes)
+        return false;
+    if (!error.isEmpty() || !LoopStore::save(m_loop, &error)) {
+        message("Not saved: " + error, false);
+        return false;
+    }
+    if (!m_savedName.isEmpty() && m_savedName != m_loop.name)
+        LoopStore::remove(m_savedName);  // it was renamed
+    m_savedName = m_loop.name;
+    setDirty(false);
+    reloadNames(m_savedName);
+    message("Saved.", true);
+    return true;
+}
+
+bool LoopsDialog::askToSave()
+{
+    if (!m_dirty)
+        return true;
+    const auto answer = QMessageBox::question(this, "Unsaved changes", "Save the changes to this loop?",
+                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (answer == QMessageBox::Save)
+        return save();
+    if (answer == QMessageBox::Discard)
+        setDirty(false);
+    return answer == QMessageBox::Discard;
+}
+
+void LoopsDialog::setDirty(bool dirty)
+{
+    if (m_loading)
+        return;
+    m_dirty = dirty;
+    m_save->setEnabled(dirty);
+    m_delete->setEnabled(!m_savedName.isEmpty());
+}
+
+void LoopsDialog::closeEvent(QCloseEvent *e)
+{
+    askToSave() ? e->accept() : e->ignore();
+}
+
+void LoopsDialog::reject() { close(); }
+
+// ------------------------------------------------------------------- steps
+void LoopsDialog::refreshStepList()
+{
+    const QSignalBlocker b(m_steps);
+    const int row = m_steps->currentRow();
+    m_steps->clear();
+    for (int i = 0; i < m_loop.steps.size(); ++i) {
+        const LoopStep &s = m_loop.steps[i];
+        auto *item = new QListWidgetItem(QString("%1.  %2").arg(i + 1).arg(s.describe(true)), m_steps);
+        const QString problem = s.problem();
+        if (!problem.isEmpty()) {
+            item->setForeground(QColor(Amber));
+            item->setToolTip(problem.toHtmlEscaped());
+        }
+    }
+    m_steps->setCurrentRow(qMin(row, m_steps->count() - 1));
+}
+
+void LoopsDialog::selectStep(int row)
+{
+    {
+        const QSignalBlocker b(m_steps);
+        m_steps->setCurrentRow(row);
+    }
+    showStep();
+}
+
+void LoopsDialog::addStep(const QString &type)
+{
+    LoopStep s;
+    s.type = type;
+    if (type == "open")
+        s.text = "https://";
+    if (type == "wait")
+        s.seconds = 2;
+    const int row = m_steps->currentRow() < 0 ? int(m_loop.steps.size()) : m_steps->currentRow() + 1;
+    m_loop.steps.insert(row, s);
+    refreshStepList();
+    selectStep(row);
+    setDirty(true);
+    if (m_form->isRowVisible(m_text))
+        m_text->setFocus();
+}
+
+void LoopsDialog::moveStep(int by)
+{
+    const int row = m_steps->currentRow(), to = row + by;
+    if (row < 0 || to < 0 || to >= m_loop.steps.size())
+        return;
+    m_loop.steps.swapItemsAt(row, to);
+    refreshStepList();
+    selectStep(to);
+    setDirty(true);
+}
+
+void LoopsDialog::removeStep()
+{
+    const int row = m_steps->currentRow();
+    if (row < 0)
+        return;
+    m_loop.steps.removeAt(row);
+    refreshStepList();
+    selectStep(qMin(row, int(m_loop.steps.size()) - 1));
+    setDirty(true);
+}
+
+void LoopsDialog::showStep()
+{
+    const int row = m_steps->currentRow();
+    const bool any = row >= 0 && row < m_loop.steps.size();
+    const LoopStep s = any ? m_loop.steps[row] : LoopStep{};
+    m_loading = true;
+    m_type->setCurrentIndex(m_type->findData(s.type));
+    m_text->setText(s.text);
+    m_index->setValue(s.index);
+    m_x->setValue(s.x);
+    m_y->setValue(s.y);
+    m_direction->setCurrentIndex(m_direction->findData(s.direction));
+    m_count->setValue(s.count);
+    m_key->setCurrentIndex(m_key->findData(s.key));
+    m_seconds->setValue(s.seconds);
+    m_onFail->setCurrentIndex(m_onFail->findData(s.onFail));
+    m_loading = false;
+
+    const QString t = any ? s.type : QString();
+    const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text";
+    m_form->setRowVisible(m_type, any);
+    m_form->setRowVisible(m_text, text);
+    m_form->setRowVisible(m_index, t == "tap");
+    m_form->setRowVisible(m_x, t == "tap_at");
+    m_form->setRowVisible(m_y, t == "tap_at");
+    m_form->setRowVisible(m_direction, t == "swipe");
+    m_form->setRowVisible(m_count, t == "swipe");
+    m_form->setRowVisible(m_key, t == "key");
+    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t.startsWith("wait_"));
+    m_form->setRowVisible(m_onFail, any && t != "wait");
+    if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
+        l->setText(t == "wait" ? "Time" : "Give up after");
+    if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)))
+        l->setText(t == "open" ? "Address" : t == "wait_page" ? "Address has" : "Text");
+    m_pick->setVisible(t == "tap" || t == "tap_at");
+    m_test->setVisible(any);
+    m_up->setEnabled(any && row > 0);
+    m_down->setEnabled(any && row < m_loop.steps.size() - 1);
+    m_remove->setEnabled(any);
+}
+
+void LoopsDialog::readStep()
+{
+    const int row = m_steps->currentRow();
+    if (m_loading || row < 0 || row >= m_loop.steps.size())
+        return;
+    LoopStep &s = m_loop.steps[row];
+    s.type = m_type->currentData().toString();
+    s.text = m_text->text();
+    s.index = m_index->value();
+    s.x = m_x->value();
+    s.y = m_y->value();
+    s.direction = m_direction->currentData().toString();
+    s.count = m_count->value();
+    s.key = m_key->currentData().toString();
+    s.seconds = m_seconds->value();
+    s.onFail = m_onFail->currentData().toString();
+    refreshStepList();
+    setDirty(true);
+}
+
+// -------------------------------------------------------- pick from screen
+void LoopsDialog::pick()
+{
+    if (m_picking || phone().isEmpty())
+        return message("Connect a phone first.", false);
+    m_picking = true;
+    updateRun();
+    message("Reading the screen…", true);
+    m_manager->touchAsync(phone(), "list", {{"all", "1"}}, this, [this](const QJsonObject &r) {
+        m_picking = false;
+        updateRun();
+        if (!r.value("ok").toBool())
+            return message(r.value("error").toString(), false);
+        message({}, true);
+        choose(r.value("elements").toArray());
+    });
+}
+
+void LoopsDialog::choose(const QJsonArray &elements)
+{
+    const int row = m_steps->currentRow();
+    if (row < 0)
+        return;
+    const bool byText = m_loop.steps[row].type == "tap";
+    QDialog dlg(this);
+    dlg.setWindowTitle("Pick from screen");
+    dlg.resize(520, 520);
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *list = new QListWidget;
+    list->setObjectName("elements");
+    for (const auto &v : elements) {
+        const QJsonObject e = v.toObject();
+        const QString name = e.value("name").toString(), state = e.value("state").toString();
+        // Without a name there is no text to find it by, and what is off
+        // screen has no coordinates to tap.
+        if (byText ? name.isEmpty() || state == "hidden" : state != "visible")
+            continue;
+        auto *item = new QListWidgetItem(QString("%1  (%2%3)").arg(name.isEmpty() ? "no name" : name, e.value("kind").toString(),
+                                                                  state == "visible" ? QString() : ", " + state), list);
+        item->setData(Qt::UserRole, e);
+    }
+    lay->addWidget(list);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+    lay->addWidget(bb);
+    if (dlg.exec() != QDialog::Accepted || !list->currentItem())
+        return;
+    const QJsonObject e = list->currentItem()->data(Qt::UserRole).toJsonObject();
+    const int x = e.value("x").toInt(), y = e.value("y").toInt();
+    if (!byText) {
+        m_x->setValue(x);
+        m_y->setValue(y);
+        return;
+    }
+    QString text = e.value("name").toString();
+    if (text.size() > 80 && text.endsWith("..."))
+        text.chop(3);  // Chromium cuts long names, and finds them by a part too
+    m_text->setText(text);
+    m_index->setValue(1);
+    readStep();
+    findIndex(text, x, y, 1);
+}
+
+// Several things can match the text, so find out which match the chosen one is.
+void LoopsDialog::findIndex(const QString &text, int x, int y, int index)
+{
+    m_manager->touchAsync(phone(), "find", {{"text", text}, {"index", QString::number(index)}}, this,
+                          [=, this](const QJsonObject &r) {
+        if (m_text->text() != text)
+            return;  // changed in the meantime
+        const QJsonObject e = r.value("elements").toArray().first().toObject();
+        if (e.value("x").toInt() == x && e.value("y").toInt() == y && r.value("ok").toBool())
+            m_index->setValue(index);
+        else if (r.value("ok").toBool() && index < 30)
+            findIndex(text, x, y, index + 1);
+        else
+            message("The page changed. Check which match is the right one with TEST THIS STEP.", false);
+    });
+}
+
+// --------------------------------------------------------------------- run
+void LoopsDialog::setDevices(const DeviceList &devices)
+{
+    const QString before = phone();
+    QStringList serials;
+    for (const Device &d : devices)
+        if (d.online())
+            serials << d.serial;
+    QStringList now;
+    for (int i = 0; i < m_phone->count(); ++i)
+        now << m_phone->itemData(i).toString();
+    if (serials != now) {
+        const QSignalBlocker b(m_phone);
+        m_phone->clear();
+        for (const Device &d : devices)
+            if (d.online())
+                m_phone->addItem(d.title(), d.serial);
+        m_phone->setCurrentIndex(qMax(0, m_phone->findData(before)));
+    }
+    updateRun();
+}
+
+void LoopsDialog::selectPhone(const QString &serial)
+{
+    const int i = m_phone->findData(serial);
+    if (i >= 0)
+        m_phone->setCurrentIndex(i);
+}
+
+QString LoopsDialog::phone() const { return m_phone->currentData().toString(); }
+
+void LoopsDialog::run(const Loop &loop)
+{
+    QString error;
+    if (m_runner->start(phone(), loop, &error))
+        message({}, true);
+    else
+        message("Not started: " + error, false);
+    updateRun();
+}
+
+void LoopsDialog::updateRun()
+{
+    const QString serial = phone();
+    const QJsonObject s = m_runner->status(serial);
+    const bool running = s.value("running").toBool();
+    m_start->setEnabled(!serial.isEmpty() && !running);
+    m_test->setEnabled(!serial.isEmpty() && !running);
+    m_pick->setEnabled(!serial.isEmpty() && !running && !m_picking);
+    m_stop->setEnabled(running);
+    QString text;
+    if (serial.isEmpty()) {
+        text = "No phone is connected.";
+    } else if (running) {
+        const int rounds = s.value("rounds").toInt();
+        text = QString("%1: round %2%3, step %4 of %5\n%6")
+                   .arg(s.value("loop").toString()).arg(s.value("round").toInt())
+                   .arg(rounds ? QString(" of %1").arg(rounds) : QString())
+                   .arg(s.value("step").toInt()).arg(s.value("steps").toInt()).arg(s.value("doing").toString());
+    } else if (!s.value("loop").isNull()) {
+        text = s.value("loop").toString() + ": " + s.value("doing").toString();
+    }
+    m_progress->setText(text);
+    m_progress->setStyleSheet("color: " + (s.value("error").isString() ? Amber : Legend) + ";");
+}
+
+void LoopsDialog::message(const QString &text, bool ok)
+{
+    m_message->setText(text);
+    m_message->setStyleSheet("color: " + (ok ? LegendDim : Amber) + ";");
+}

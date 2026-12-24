@@ -34,6 +34,7 @@ public:
 
     // Records what Chromium shows on a phone. Does not block.
     void setPage(const QString &serial, const Page &page);
+    void setLoop(const QString &serial, const LoopInfo &loop);
 
     void setCycleDelay(double seconds);
     double cycleDelay() const;
@@ -48,6 +49,11 @@ public:
     // that describes the outcome. Waits until the phone has finished the input.
     QJsonObject touch(const QString &serial, const QString &command, const Touch::Params &params,
                       const QString &source, int *status);
+    // Shows a page in Chromium without waiting for it to load. Loads it in the
+    // given tab if that is the one that is open.
+    bool openUrl(const QString &serial, const QString &url, int tab, QString *error);
+    // Presses back or enter, if Chromium is in front.
+    bool pressKey(const QString &serial, const QString &key, QString *error);
     // Fetches the public IP, retrying for up to waitSeconds while the network comes up.
     QString checkPublicIp(const QString &serial, int waitSeconds = 0);
 
@@ -70,6 +76,7 @@ signals:
 
 private:
     void emitDevices();
+    bool runInput(const QString &serial, const QString &busyText, const QString &shellCommand, QString *error);
     void setBusy(const QString &serial, bool busy, const QString &text = {});
     std::shared_ptr<QMutex> deviceLock(const QString &serial);
     bool runAction(const QString &serial, const QString &action, double delay, QString *message,

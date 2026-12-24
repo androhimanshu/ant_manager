@@ -8,6 +8,7 @@
 - [Check a public IP](#check-a-public-ip)
 - [Open page](#open-page)
 - [Touch commands](#touch-commands)
+- [Loops](#loops)
 - [Connect a Wi-Fi phone](#connect-a-wi-fi-phone)
 - [Server status](#server-status)
 - [Status codes](#status-codes)
@@ -49,6 +50,9 @@ curl 'http://192.168.1.10:8765/api/devices?key=YOUR_KEY'
 | `/api/urls/stream` | Sends every page change as it happens |
 | `/api/devices/{serial}/{list, find, at}` | Reads what is on Chromium's screen |
 | `/api/devices/{serial}/{tap, swipe, type}` | Taps, swipes or types in Chromium |
+| `/api/loops` | Lists the saved loops |
+| `/api/devices/{serial}/loop` | How the loop on this phone is doing |
+| `/api/devices/{serial}/loop/{start, stop}` | Starts or stops a loop |
 | `/api/all/{action}` | Runs any of the four actions on several phones |
 | `/api/connect`, `/api/disconnect` | Connects or disconnects a Wi-Fi phone |
 | `/api/health` | Server status |
@@ -334,6 +338,43 @@ curl -H 'X-API-Key: YOUR_KEY' http://localhost:8765/api/devices/SERIAL/tap -d '{
 **Errors.** `400` means a parameter is wrong. `409` means the phone or Chromium isn't ready, for example because Chromium is in the background. `500` means the command failed, for example because the text was not found.
 
 There is no version of these commands for all phones at once.
+
+## Loops
+
+Runs [loops](user-guide.md#loops) made in the LOOPS window. They need an API key.
+
+```bash
+curl -H 'X-API-Key: YOUR_KEY' -X POST 'http://localhost:8765/api/devices/SERIAL/loop/start?name=My%20loop&rounds=5'
+curl -H 'X-API-Key: YOUR_KEY' http://localhost:8765/api/devices/SERIAL/loop
+curl -H 'X-API-Key: YOUR_KEY' -X POST http://localhost:8765/api/devices/SERIAL/loop/stop
+```
+
+`rounds` is optional and replaces the saved number. `0` means until stopped. Starting and stopping answer immediately with status 202, so ask for the status to see how it goes:
+
+```json
+{
+  "ok": true,
+  "serial": "SERIAL",
+  "status": {
+    "running": true, "loop": "My loop",
+    "round": 2, "rounds": 5, "step": 4, "steps": 5,
+    "doing": "Tap \"Check transaction\"", "skipped": 0,
+    "ok": null, "error": null,
+    "started": "2026-12-24T17:38:36", "ended": null
+  }
+}
+```
+
+When it has ended, `running` is false, `stopped` tells whether it was stopped on request, `ok` is true if every round was completed, and `error` holds the round, the step and the reason if it failed.
+
+| Status | Meaning |
+|---|---|
+| 400 | The loop has a mistake, or `rounds` is not a valid number |
+| 403 | No API key is set in Settings |
+| 404 | No such phone or loop |
+| 409 | The phone is offline or already runs a loop, or there is nothing to stop |
+
+`GET /api/loops` returns every loop with its steps, **including typed text**.
 
 ## Connect a Wi-Fi phone
 

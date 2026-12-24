@@ -10,14 +10,21 @@ struct Page {
     bool known = false;          // false = Chromium is closed, or can't report it
     bool foreground = false;     // Chromium is in front on the phone
     bool incognito = false;
+    int tab = -1;                // Chromium's number of the tab, -1 = not reported
     QString url, title;          // empty url = no page, e.g. in the tab switcher
 
     bool operator==(const Page &o) const
     {
         return known == o.known && foreground == o.foreground && incognito == o.incognito && url == o.url
-               && title == o.title;
+               && title == o.title && tab == o.tab;
     }
     QJsonObject toJson() const;
+};
+
+// What the loop on a phone is doing, or how the last one ended.
+struct LoopInfo {
+    bool running = false, failed = false;
+    QString text;
 };
 
 // Snapshot of one phone as seen over adb. Plain value type: copied freely
@@ -48,6 +55,7 @@ struct Device {
     qint64 ipCheckedAt = 0;      // ms since epoch of last attempt
 
     Page page;
+    LoopInfo loop;
 
     bool online() const { return state == QLatin1String("device"); }
     QString title() const;

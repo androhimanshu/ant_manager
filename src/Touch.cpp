@@ -22,7 +22,7 @@ bool isInput(const QString &command)
 
 // Quotes text for the phone's shell. Without this, text from an API request
 // could run any command on the phone.
-static QString quoted(QString text)
+QString quoted(QString text)
 {
     return "'" + text.replace("'", "'\\''") + "'";
 }

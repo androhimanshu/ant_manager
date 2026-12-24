@@ -1,0 +1,293 @@
+#include "LoopRunner.h"
+
+#include "DeviceManager.h"
+
+#include <QDateTime>
+#include <QJsonArray>
+#include <QMutexLocker>
+#include <QThread>
+
+struct LoopRunner::Run {
+    QString serial;
+    Loop loop;
+    std::atomic<bool> stop{false};
+    int tab = -1;  // the tab that the loop opened, if Chromium reports it
+};
+
+static constexpr int kRetries = 2;
+static constexpr int kRetryPauseMs = 1000;
+static constexpr int kPollMs = 400;          // between two looks for a text
+static constexpr int kMinPauseMs = 500;      // so that a failing loop can't spin
+
+LoopRunner::LoopRunner(DeviceManager *manager, QObject *parent) : QObject(parent), m_manager(manager)
+{
+    m_pool.setMaxThreadCount(256);  // they mostly wait, and a loop can run for days
+}
+
+LoopRunner::~LoopRunner()
+{
+    {
+        QMutexLocker l(&m_lock);
+        for (const auto &run : std::as_const(m_runs))
+            run->stop = true;
+    }
+    m_pool.waitForDone();
+}
+
+bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error)
+{
+    *error = loop.problem();
+    if (!error->isEmpty())
+        return false;
+    const auto d = m_manager->get(serial);
+    if (!d || !d->online()) {
+        *error = d ? "device is " + d->state : QString("device not found");
+        return false;
+    }
+    auto run = std::make_shared<Run>();
+    run->serial = serial;
+    run->loop = loop;
+    {
+        QMutexLocker l(&m_lock);
+        if (m_runs.contains(serial)) {
+            *error = "a loop is already running on this phone";
+            return false;
+        }
+        m_runs.insert(serial, run);
+        m_status[serial] = QJsonObject{
+            {"running", true}, {"loop", loop.name}, {"round", 1}, {"rounds", loop.rounds}, {"step", 1},
+            {"steps", int(loop.steps.size())}, {"doing", ""}, {"skipped", 0}, {"ok", QJsonValue()},
+            {"error", QJsonValue()}, {"started", QDateTime::currentDateTime().toString(Qt::ISODate)},
+            {"ended", QJsonValue()},
+        };
+    }
+    emit m_manager->logMessage("info", QString("%1: loop \"%2\" started, %3")
+                                           .arg(d->title(), loop.name,
+                                                loop.rounds == 0 ? QString("until stopped")
+                                                : loop.rounds == 1 ? QString("1 round")
+                                                                   : QString("%1 rounds").arg(loop.rounds)));
+    m_pool.start([this, run] { execute(run); });
+    return true;
+}
+
+bool LoopRunner::stop(const QString &serial)
+{
+    QMutexLocker l(&m_lock);
+    const auto run = m_runs.value(serial);
+    if (!run)
+        return false;
+    run->stop = true;
+    QJsonObject &s = m_status[serial];
+    s["doing"] = "Stopping after this step";
+    const QJsonObject copy = s;
+    l.unlock();
+    emit changed(serial, copy);
+    m_manager->setLoop(serial, {true, false, "Stopping…"});
+    return true;
+}
+
+bool LoopRunner::isRunning(const QString &serial) const
+{
+    QMutexLocker l(&m_lock);
+    return m_runs.contains(serial);
+}
+
+QJsonObject LoopRunner::status(const QString &serial) const
+{
+    QMutexLocker l(&m_lock);
+    return m_status.value(serial, QJsonObject{{"running", false}, {"loop", QJsonValue()}});
+}
+
+void LoopRunner::update(const Run &run, const QJsonObject &changes)
+{
+    QJsonObject s;
+    {
+        QMutexLocker l(&m_lock);
+        QJsonObject &status = m_status[run.serial];
+        for (auto it = changes.begin(); it != changes.end(); ++it)
+            status[it.key()] = it.value();
+        s = status;
+    }
+    emit changed(run.serial, s);
+    if (!s.value("running").toBool() || run.stop)
+        return;
+    const int rounds = s.value("rounds").toInt();
+    m_manager->setLoop(run.serial, {true, false,
+                                    QString("Loop: round %1%2, step %3 of %4")
+                                        .arg(s.value("round").toInt())
+                                        .arg(rounds ? QString(" of %1").arg(rounds) : QString())
+                                        .arg(s.value("step").toInt())
+                                        .arg(s.value("steps").toInt())});
+}
+
+bool LoopRunner::sleep(const Run &run, qint64 ms) const
+{
+    QElapsedTimer t;
+    t.start();
+    while (!run.stop && t.elapsed() < ms)
+        QThread::msleep(static_cast<unsigned long>(qBound(qint64(1), qint64(ms - t.elapsed()), qint64(50))));
+    return !run.stop;
+}
+
+void LoopRunner::execute(const std::shared_ptr<Run> &run)
+{
+    const Loop &loop = run->loop;
+    QString error;
+    int round = 0, skipped = 0;
+    while (!run->stop && error.isEmpty() && (loop.rounds == 0 || round < loop.rounds)) {
+        if (round > 0 && !sleep(*run, qMax<qint64>(kMinPauseMs, qint64(loop.pause * 1000))))
+            break;
+        ++round;
+        for (int i = 0; i < loop.steps.size() && !run->stop; ++i) {
+            const LoopStep &step = loop.steps[i];
+            update(*run, {{"round", round}, {"step", i + 1}, {"doing", step.describe()}});
+            QString why;
+            Result r = runStep(*run, step, &why);
+            for (int n = 0; r == Result::Failed && step.onFail == "retry" && n < kRetries; ++n) {
+                if (!sleep(*run, kRetryPauseMs))
+                    break;
+                r = runStep(*run, step, &why);
+            }
+            if (r == Result::Ok || run->stop)
+                continue;
+            const auto d = m_manager->get(run->serial);
+            if (!d || !d->online()) {
+                r = Result::PhoneGone;
+                why = "the phone is not connected";
+            } else if (why.isEmpty()) {
+                why = "the phone did not respond";
+            }
+            const QString where = QString("round %1, step %2 (%3): %4").arg(round).arg(i + 1).arg(step.describe(), why);
+            if (r == Result::PhoneGone || step.onFail != "skip") {
+                error = where;
+                break;
+            }
+            update(*run, {{"skipped", ++skipped}});
+            emit m_manager->logMessage("info", QString("%1: skipped %2").arg(run->serial, where));
+        }
+    }
+
+    const bool stopped = run->stop && error.isEmpty();
+    const bool ok = error.isEmpty() && !stopped;
+    const auto d = m_manager->get(run->serial);
+    const QString title = d ? d->title() : run->serial;
+    const QString summary = !error.isEmpty() ? "failed in " + error
+                            : stopped ? QString("stopped in round %1").arg(qMax(1, round))
+                                      : QString("finished, %1 round%2").arg(round).arg(round == 1 ? "" : "s");
+    const QString extra = skipped ? QString(", %1 skipped").arg(skipped) : QString();
+    {
+        QMutexLocker l(&m_lock);
+        m_runs.remove(run->serial);
+    }
+    update(*run, {{"running", false}, {"ok", ok}, {"stopped", stopped},
+                  {"doing", QString(summary.left(1).toUpper() + summary.mid(1) + extra)},
+                  {"error", error.isEmpty() ? QJsonValue() : QJsonValue(error)},
+                  {"ended", QDateTime::currentDateTime().toString(Qt::ISODate)}});
+    m_manager->setLoop(run->serial, {false, !error.isEmpty(),
+                                     !error.isEmpty() ? QString("Loop failed. Details are in the log.")
+                                                      : "Loop " + QString(stopped ? "stopped" : "finished") + " at "
+                                                            + QDateTime::currentDateTime().toString("HH:mm") + "."});
+    emit m_manager->logMessage(!error.isEmpty() ? "fault" : "ok",
+                               QString("%1: loop \"%2\" %3%4").arg(title, loop.name, summary, extra));
+    if (!stopped)
+        emit finished(run->serial, ok);
+}
+
+// ----------------------------------------------------------------- steps
+LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &step, QString *error)
+{
+    if (step.type == "open")
+        return open(run, step, error);
+    if (step.type == "tap")
+        return touch(run, "tap", {{"text", step.text}, {"index", QString::number(step.index)}}, error);
+    if (step.type == "tap_at")
+        return touch(run, "tap", {{"x", QString::number(step.x)}, {"y", QString::number(step.y)}}, error);
+    if (step.type == "type")
+        return touch(run, "type", {{"text", step.text}}, error);
+    if (step.type == "swipe") {
+        for (int i = 0; i < step.count && !run.stop; ++i) {
+            if (i > 0 && !sleep(run, 400))
+                break;
+            const Result r = touch(run, "swipe", {{"direction", step.direction}}, error);
+            if (r != Result::Ok)
+                return r;
+        }
+        return Result::Ok;
+    }
+    if (step.type == "key")
+        return m_manager->pressKey(run.serial, step.key, error) ? Result::Ok : Result::Failed;
+    if (step.type == "wait") {
+        sleep(run, qint64(step.seconds * 1000));
+        return Result::Ok;
+    }
+
+    // wait_page, wait_text
+    QElapsedTimer t;
+    t.start();
+    QString last;
+    do {
+        const auto d = m_manager->get(run.serial);
+        if (!d || !d->online())
+            return Result::PhoneGone;
+        if (step.type == "wait_page") {
+            if (d->page.known && d->page.url.contains(step.text, Qt::CaseInsensitive))
+                return Result::Ok;
+            last = !d->page.known ? "Chromium is not connected" : "the address is still " + d->page.url.left(200);
+        } else {
+            int status = 0;
+            const QJsonObject r = m_manager->touch(run.serial, "find", {{"text", step.text}}, "loop", &status);
+            const QJsonArray found = r.value("elements").toArray();
+            // Things like closed menus are in the page too, but not shown.
+            if (!found.isEmpty() && found.first().toObject().value("state").toString() != "hidden")
+                return Result::Ok;
+            last = found.isEmpty() ? r.value("error").toString() : QString("it is on the page, but hidden");
+        }
+    } while (sleep(run, step.type == "wait_page" ? 100 : kPollMs) && t.elapsed() < step.seconds * 1000);
+    *error = QString("gave up after %1 s, %2").arg(step.seconds).arg(last);
+    return Result::Failed;
+}
+
+LoopRunner::Result LoopRunner::touch(Run &run, const QString &command, const QHash<QString, QString> &params,
+                                     QString *error)
+{
+    int status = 0;
+    const QJsonObject r = m_manager->touch(run.serial, command, params, "loop", &status);
+    if (r.value("ok").toBool())
+        return Result::Ok;
+    *error = r.value("error").toString();
+    return Result::Failed;
+}
+
+// Empties the tab first. Otherwise the next steps could find what they look for
+// on the old page, for example the result of the previous round.
+LoopRunner::Result LoopRunner::open(Run &run, const LoopStep &step, QString *error)
+{
+    static const QString kBlank = QStringLiteral("about:blank");
+    auto waitUntil = [&](double seconds, auto condition) {
+        QElapsedTimer t;
+        t.start();
+        do {
+            const auto d = m_manager->get(run.serial);
+            if (d && d->page.known && d->page.foreground && condition(d->page))
+                return true;
+        } while (sleep(run, 50) && t.elapsed() < seconds * 1000);
+        return false;
+    };
+    if (!m_manager->openUrl(run.serial, kBlank, run.tab, error))
+        return Result::Failed;
+    // Chromium may have to start first.
+    if (!waitUntil(15, [&](const Page &p) { return p.url == kBlank; })) {
+        *error = "Chromium did not open. Is the phone unlocked, and is it the build that reports its page?";
+        return Result::Failed;
+    }
+    if (const auto d = m_manager->get(run.serial))
+        run.tab = d->page.tab;
+    if (!m_manager->openUrl(run.serial, step.text, run.tab, error))
+        return Result::Failed;
+    // The title is set when the new page arrives.
+    if (!waitUntil(step.seconds, [&](const Page &p) { return !p.url.isEmpty() && p.url != kBlank && !p.title.isEmpty(); })) {
+        *error = QString("the page did not load within %1 s").arg(step.seconds);
+        return Result::Failed;
+    }
+    return Result::Ok;
+}

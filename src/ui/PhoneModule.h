@@ -12,7 +12,7 @@ class PhoneModule : public PanelModule
 {
     Q_OBJECT
 public:
-    static constexpr int Width = 284, Height = 194;
+    static constexpr int Width = 312, Height = 194;
 
     explicit PhoneModule(const QString &serial, QWidget *parent = nullptr);
     void updateFrom(const Device &d);
@@ -26,13 +26,15 @@ signals:
     void actionRequested(const QString &serial, const QString &action);
     void ipCheckRequested(const QString &serial);
     void touchRequested(const QString &serial);
+    void loopRequested(const QString &serial);
+    void loopStopRequested(const QString &serial);
 
 private:
     QString m_serial, m_color;
-    bool m_linked = false, m_busy = false;
+    bool m_linked = false, m_busy = false, m_looping = false;
     qint64 m_activeUntil = 0, m_lastTime = 0;
     QLabel *m_name, *m_page, *m_meta, *m_note;
     Readout *m_ip;
     PhoneButton *m_phone;
-    QPushButton *m_toggle, *m_cycle, *m_touch;
+    QPushButton *m_toggle, *m_cycle, *m_touch, *m_loop;
 };

@@ -8,6 +8,7 @@ The log on the right of the dashboard usually gives the exact reason for a probl
 - [Public IP](#public-ip)
 - [Open page](#open-page)
 - [Touch control](#touch-control)
+- [Loops](#loops)
 - [API server](#api-server)
 - [Sound](#sound)
 - [Known limits](#known-limits)
@@ -144,6 +145,18 @@ The phone is online but the lookup services gave no usable answer. The network m
 | `"..." was not found` | Press READ SCREEN to see the names on the page |
 | `text has characters that cannot be typed` | Emoji and most non-Latin scripts are not supported |
 | `touch commands need an API key` | Set a key in Settings. The TOUCH window works without one. |
+
+## Loops
+
+The messages under [Touch control](#touch-control) apply too.
+
+| Problem | Fix |
+|---|---|
+| `Chromium did not open` | Unlock the phone. If the phone's box never shows an address, it is a build that doesn't report its page. |
+| `the page did not load within ...` | Raise **Give up after**, or let the step try again. |
+| `gave up after ...` | The text or address didn't appear in time. Check the spelling on the phone. |
+| It taps the wrong thing | Several things have the same text. Use **PICK FROM SCREEN**, which finds the right **Match**. |
+| A new tab is left open every round | The loop types text, and the Chromium build doesn't report tab numbers. Use a build that does. |
 
 ## API server
 

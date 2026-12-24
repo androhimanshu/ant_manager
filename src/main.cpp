@@ -2,6 +2,7 @@
 #include "ApiServer.h"
 #include "Config.h"
 #include "DeviceManager.h"
+#include "LoopRunner.h"
 #include "PageWatcher.h"
 #include "Sound.h"
 #include "ui/MainWindow.h"
@@ -28,7 +29,8 @@ static int runHeadless(QCoreApplication &app, Config cfg)
     DeviceManager manager;
     manager.setCycleDelay(cfg.cycleDelay);
     PageWatcher watcher(&manager);
-    ApiServer server(&manager);
+    LoopRunner runner(&manager);
+    ApiServer server(&manager, &runner);
 
     QObject::connect(&manager, &DeviceManager::logMessage, &app, [](const QString &l, const QString &m) { out(l, m); });
     QObject::connect(&manager, &DeviceManager::actionFinished, &app, [cfg](const QJsonObject &r) {
@@ -115,8 +117,9 @@ int main(int argc, char *argv[])
 
     DeviceManager manager;
     PageWatcher watcher(&manager);
-    ApiServer server(&manager);
-    MainWindow window(&manager, &server);
+    LoopRunner runner(&manager);
+    ApiServer server(&manager, &runner);
+    MainWindow window(&manager, &server, &runner);
     window.show();
     return gui->exec();
 }

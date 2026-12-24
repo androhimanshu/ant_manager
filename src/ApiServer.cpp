@@ -2,6 +2,7 @@
 
 #include "Adb.h"
 #include "DeviceManager.h"
+#include "LoopRunner.h"
 
 #include <QHostAddress>
 #include <QJsonArray>
@@ -25,6 +26,10 @@ static QJsonObject endpoints()
         {"GET  /api/devices/{serial}/ip", "Check the phone's public IP now"},
         {"GET  /api/devices/{serial}/url", "The page open in Chromium. Needs an API key"},
         {"GET  /api/urls/stream", "Sends every page change as it happens (?serial=S). Needs an API key"},
+        {"GET  /api/loops", "List the saved loops. Needs an API key"},
+        {"GET  /api/devices/{serial}/loop", "How the loop on this phone is doing. Needs an API key"},
+        {"POST /api/devices/{serial}/loop/start?name=N", "Run a saved loop (&rounds=R, 0 = until stopped). Needs an API key"},
+        {"POST /api/devices/{serial}/loop/stop", "Stop it after the current step. Needs an API key"},
         {"GET  /api/devices/{serial}/{list|find|at}",
          "What is on Chromium's screen. list: ?all=1. find: ?text=T&index=N. at: ?x=X&y=Y. Needs an API key"},
         {"POST /api/devices/{serial}/{tap|swipe|type}",
@@ -61,7 +66,8 @@ static bool constantTimeEquals(const QByteArray &a, const QByteArray &b)
     return diff == 0;
 }
 
-ApiServer::ApiServer(DeviceManager *manager, QObject *parent) : QObject(parent), m_manager(manager)
+ApiServer::ApiServer(DeviceManager *manager, LoopRunner *runner, QObject *parent)
+    : QObject(parent), m_manager(manager), m_runner(runner)
 {
     m_pool.setMaxThreadCount(64);
     connect(manager, &DeviceManager::pageChanged, this, &ApiServer::sendPage);
@@ -335,6 +341,56 @@ void ApiServer::handle(QTcpSocket *sockRaw, const QString &method, const QString
         o["ok"] = true;
         o["serial"] = d->serial;
         return send(200, o);
+    }
+
+    const bool isLoop = parts.size() >= 4 && parts[0] == "api" && parts[1] == "devices" && parts[3] == "loop";
+    if (isLoop || parts == QStringList{"api", "loops"}) {
+        // Loops touch the phone, and can contain typed text.
+        if (m_apiKey.isEmpty())
+            return send(403, {{"ok", false}, {"error", "loops need an API key. Set one in Settings"}});
+        QString error;
+        if (!isLoop) {
+            QJsonArray arr;
+            for (const QString &name : LoopStore::names()) {
+                Loop loop;
+                if (LoopStore::load(name, &loop, &error))
+                    arr.append(loop.toJson());
+            }
+            return send(200, {{"ok", true}, {"loops", arr}});
+        }
+        const QString serial = parts[2], what = parts.value(4);
+        if (!m->get(serial))
+            return send(404, {{"ok", false}, {"error", "device not found"}});
+        auto sendStatus = [&](int code) {
+            send(code, {{"ok", true}, {"serial", serial}, {"status", m_runner->status(serial)}});
+        };
+        if (parts.size() == 4)
+            return sendStatus(200);
+        if (parts.size() == 5 && what == "stop") {
+            if (!m_runner->stop(serial))
+                return send(409, {{"ok", false}, {"error", "no loop is running on this phone"}});
+            return sendStatus(202);
+        }
+        if (parts.size() == 5 && what == "start") {
+            Loop loop;
+            // Many programs send a space as "+".
+            const QString name = q.value("name");
+            if (!LoopStore::load(name, &loop, &error)
+                && !LoopStore::load(QString(name).replace('+', ' '), &loop, &error))
+                return send(404, {{"ok", false}, {"error", error}});
+            if (q.contains("rounds")) {
+                bool number = false;
+                loop.rounds = q.value("rounds").toInt(&number);
+                if (!number)
+                    return send(400, {{"ok", false}, {"error", "rounds must be a number"}});
+            }
+            error = loop.problem();
+            if (!error.isEmpty())
+                return send(400, {{"ok", false}, {"error", error}});
+            if (!m_runner->start(serial, loop, &error))
+                return send(409, {{"ok", false}, {"error", error}});
+            return sendStatus(202);
+        }
     }
 
     if (parts.size() == 4 && parts[0] == "api" && parts[1] == "devices") {

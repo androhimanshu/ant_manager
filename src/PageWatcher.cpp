@@ -175,5 +175,6 @@ void PageWatcher::onLine(Link *link, const QByteArray &line)
     page.url = o.value("url").toString();
     page.title = o.value("title").toString();
     page.incognito = o.value("incognito").toBool();
+    page.tab = o.value("tab").toInt(-1);
     m_manager->setPage(link->serial, page);
 }

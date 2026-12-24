@@ -53,6 +53,12 @@ QLineEdit, QSpinBox, QDoubleSpinBox {
     background: @face; border: 1px solid @bezel; border-radius: 3px; padding: 6px 8px;
     selection-background-color: @cyan; selection-color: #000; }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 2px solid @cyan; }
+QComboBox { background: @face; border: 1px solid @bezel; border-radius: 3px; padding: 6px 8px; }
+QComboBox:focus { border: 2px solid @cyan; }
+QComboBox QAbstractItemView, QMenu { background: @face; color: @legend; border: 1px solid @panelLo;
+    selection-background-color: @cyan; selection-color: #000; }
+QMenu::item { padding: 6px 18px; }
+QMenu::item:selected { background: @cyan; color: #000; }
 QCheckBox { spacing: 8px; color: @legendDim; }
 QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid @legendDim;
     border-radius: 2px; background: @face; }
@@ -61,9 +67,9 @@ QCheckBox:focus { color: @cyan; }
 
 QTextBrowser#display { background: @display; border: 6px solid @bezel; border-radius: 4px;
     padding: 8px; font-size: 12px; }
-QTreeWidget#elements { background: @display; border: 6px solid @bezel; border-radius: 4px; }
-QTreeWidget#elements::item { padding: 4px; }
-QTreeWidget#elements::item:selected { background: @cyan; color: #000; }
+QTreeWidget#elements, QListWidget#elements { background: @display; border: 6px solid @bezel; border-radius: 4px; }
+QTreeWidget#elements::item, QListWidget#elements::item { padding: 4px; }
+QTreeWidget#elements::item:selected, QListWidget#elements::item:selected { background: @cyan; color: #000; }
 QHeaderView::section { background: @face; color: @legendDim; border: none; padding: 5px; font-size: 11px; }
 QSplitter::handle { background: transparent; }
 QDialog, QMessageBox { background: @panel; }
