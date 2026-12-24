@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Variables.h"
+
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -8,14 +10,17 @@
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, if, else, end_if
+    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, if, else, end_if
     static const QStringList kTypes;
-    // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command
+    // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command,
+    // variable
     static const QStringList kChecks;
+    // text, add, list, command: where set gets the value from
+    static const QStringList kSources;
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
-    QString text;             // address, name, typed text, what to wait for, or a sound
+    QString text;             // address, name, typed text, what to wait for, a sound, or a value
     int index = 1;            // tap: which of several matches
     int x = 0, y = 0;         // tap_at
     QString direction = "up"; // swipe
@@ -23,6 +28,9 @@ struct LoopStep {
     QString key = "back";     // key: back or enter
     double seconds = 20;      // wait: how long. open, wait_page, wait_text, command, if: time limit
     QString check = "site";   // if: what to check, one of kChecks
+    QString name;             // set, if variable: the name of the variable
+    QString from = "text";    // set: one of kSources
+    QString compare = "is";   // if variable: one of Variables::comparisons()
     QString onFail = "stop";
 
     // if, else, end_if: they decide which of the other steps run.
@@ -37,12 +45,23 @@ struct LoopStep {
     static bool isTime(const QTime &time, const QString &text, bool *valid = nullptr);
     // What an if has: some checks have no text, or an answer without waiting.
     bool checkHasText() const { return check != "front" && check != "failed"; }
-    bool checkWaits() const { return check != "failed" && check != "round" && check != "time"; }
+    bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable"; }
+    // Commands get variables from their environment instead of in their text, which
+    // could then contain other commands.
+    bool isCommand() const
+    {
+        return type == "command" || (type == "if" && check == "command") || (type == "set" && from == "command");
+    }
+    // The variables in its text.
+    QStringList variables() const;
+    // The step with their values in its text, for running it.
+    LoopStep expanded(const Variables::Map &values, int round) const;
     // For people. Typed text and commands are only included if showTyped is set,
     // as they can be private.
     QString describe(bool showTyped = false) const;
     // Empty if the step can be run, or what is wrong with it.
-    QString problem() const;
+    // Texts with variables are only checked fully once they are expanded.
+    QString problem(bool isExpanded = false) const;
     QJsonObject toJson() const;
     static LoopStep fromJson(const QJsonObject &o);
 };
@@ -64,7 +83,11 @@ struct Loop {
     };
     QList<Block> blocks() const;
 
-    QString problem() const;
+    QStringList variables() const;  // the names that its steps set, in lower case
+    // What is wrong if the step uses a variable that no step sets.
+    QString unknownVariable(int step, const QStringList &known = {}) const;
+    // known: variables that have a value although no step sets them.
+    QString problem(const QStringList &known = {}) const;
     QJsonObject toJson() const;
     static Loop fromJson(const QJsonObject &o);
 };

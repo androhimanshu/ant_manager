@@ -220,6 +220,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Wait for text | Waits until a text is on the page, on or off screen |
 | Run a command | Runs a command on this computer. See [below](#commands). |
 | Play a sound | Plays a [sound](#sounds) on this computer, one or more times, and waits until it ends or a [more important sound](#sounds) replaces it. It plays even when **Beep** is off. |
+| Set a variable | Keeps a value for other steps. See [Variables](#variables). |
 | If / else | Runs different steps depending on the page. See below. |
 
 **PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
@@ -255,6 +256,7 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | The round is | It is one of the rounds, such as `1`, `4-6` or `every 10`. Separate several with commas. |
 | The time is | This computer's clock is in the range, such as `09:00-17:30` or `22:00-06:00`. The end isn't included. |
 | A command succeeds | A [command](#commands) ends with exit code 0 |
+| A variable | A [variable](#variables) compares to a value in the way you choose, such as **is at least** `5` |
 
 To need two conditions at once, put an If inside another If.
 
@@ -273,6 +275,36 @@ List every site that is fine, including the one the loop starts on. Some links p
 
 A condition that is already true on the old page counts immediately. **TEST THIS STEP** on an If shows the answer for the page that is open now. Removing one of the three rows removes all three, but keeps the steps in between.
 
+### Variables
+
+A variable keeps a value under a name. **Set a variable** gives it one:
+
+| Set to | The value becomes |
+|---|---|
+| This text | The text. It can contain other variables. |
+| Its value plus a number | The old value plus the number. Use it to count. Without a value yet, it starts at 0. A negative number subtracts. |
+| The next of a list | One item of a list separated by commas: the first in round 1, the second in round 2, and so on. After the last it starts again. |
+| The output of a command | What a [command](#commands) writes. If the command fails, the variable keeps its old value and the step fails. |
+
+To use a value, write the name in braces in the text of any other step, or press **INSERT VARIABLE**. For example, with a variable `city`:
+
+- Type: `Weather in {city}`
+- Open an address: `https://example.com/search?q={city}`. Spaces and special characters are encoded for you, except in a variable at the very start of the address.
+- Wait for text: `Results for {city}`
+
+These are always there, and you can't set them: `{round}`, `{loop}`, `{phone}` (its name), `{serial}`, `{url}` and `{title}` of the open page, `{date}` such as 2026-12-25, and `{time}` such as 14:05.
+
+**If → A variable** compares a value. Two numbers are compared as numbers, anything else as text, ignoring capitals. Text is never less or more than something.
+
+Good to know:
+
+- Variables keep their values from round to round. Every run starts without any, and each phone has its own.
+- A variable without a value counts as empty. A step whose text ends up empty fails.
+- Names have letters, digits and `_`, and capitals don't matter.
+- To write `{city}` itself, write `{{city}}`. Other braces need nothing special.
+- In commands, use `"$ANT_CITY"` instead of `{city}`. **INSERT VARIABLE** does this for you.
+- The LOOPS window shows the values below the progress bar. **TEST THIS STEP** uses those of the last run. Values aren't saved, and the API doesn't give them out.
+
 ### Commands
 
 **Run a command** runs a line in `bash` on this computer, in your home folder, and waits until it ends. For example, to note each round in a file:
@@ -287,7 +319,10 @@ The command can use these variables:
 |---|---|
 | `ANT_URL`, `ANT_TITLE` | The page open in Chromium |
 | `ANT_ROUND`, `ANT_LOOP` | The round and the name of the loop |
+| `ANT_PHONE`, `ANT_DATE`, `ANT_TIME` | The phone's name, and the date and time |
 | `ANT_SERIAL` | The phone, for example for `adb -s "$ANT_SERIAL" ...` |
+
+Your own [variables](#variables) are there too, with `ANT_` and capitals: `count` is `ANT_COUNT`.
 
 Always put them in double quotes, as in `"$ANT_URL"`. Never use them with `eval` or `bash -c`: a website chooses its own address and title, and could put commands in them.
 
@@ -320,6 +355,7 @@ mkdir -p ~/.config/ant_manager/loops && cp -n examples/loops/*.json ~/.config/an
 | Example 7 | Run a command that notes each round in `/tmp/ant-example.txt` |
 | Example 8 | Use a failed step, text that disappears, every second round and a command as conditions |
 | Example 9 | Play one sound when the check succeeds and another when it doesn't |
+| Example 10 | Take a name from a list each round, use it in a form, and count the checks that passed |
 
 The page behaves at random, so the rounds take different paths.
 

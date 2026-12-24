@@ -57,10 +57,11 @@ private:
     void readStep();         // from the form into m_loop
     void refreshStepList();
 
+    void fillVariableMenu();
     void pick();
     void choose(const QJsonArray &elements);
     void findIndex(const QString &text, int x, int y, int index);
-    void run(const Loop &loop);
+    void run(const Loop &loop, const Variables::Map &variables = {});
     void updateRun();
     int firstRow(const QString &serial) const;
     void showResults(const QJsonObject &status, int first);
@@ -79,15 +80,15 @@ private:
     int m_followed = -1;     // the running row that was last scrolled to
 
     QListWidget *m_names, *m_steps;
-    QLineEdit *m_name, *m_text;
+    QLineEdit *m_name, *m_text, *m_variable;
     QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;
-    QComboBox *m_type, *m_check, *m_direction, *m_key, *m_onFail, *m_phone;
+    QComboBox *m_type, *m_check, *m_from, *m_compare, *m_direction, *m_key, *m_onFail, *m_phone;
     SoundPicker *m_sound;
     QFormLayout *m_form;
-    QLabel *m_message, *m_state, *m_doing, *m_info, *m_empty;
+    QLabel *m_message, *m_state, *m_doing, *m_info, *m_empty, *m_values;
     QProgressBar *m_progress;
     QTimer *m_clock;
-    QPushButton *m_save, *m_pick, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete;
+    QPushButton *m_save, *m_pick, *m_insert, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete;
 };

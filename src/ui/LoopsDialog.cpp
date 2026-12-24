@@ -37,7 +37,7 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"type", "Type"},                  {"key", "Press a key"},
     {"wait", "Wait"},                  {"wait_page", "Wait for a page"},
     {"wait_text", "Wait for text"},   {"command", "Run a command"},
-    {"sound", "Play a sound"},
+    {"sound", "Play a sound"},        {"set", "Set a variable"},
 };
 
 static QPushButton *button(const QString &text, const QString &tip)
@@ -224,10 +224,26 @@ QWidget *LoopsDialog::buildStepForm()
         {"The round is", "round"},
         {"The time is", "time"},
         {"A command succeeds", "command"},
+        {"A variable", "variable"},
     };
     for (const auto &[name, check] : checks)
         m_check->addItem(name, check);
     m_check->setMaxVisibleItems(int(std::size(checks)));
+    m_variable = new QLineEdit;
+    m_variable->setMaxLength(30);
+    m_variable->setPlaceholderText("count");
+    m_from = new QComboBox;
+    m_from->addItem("This text", "text");
+    m_from->addItem("Its value plus a number", "add");
+    m_from->addItem("The next of a list", "list");
+    m_from->addItem("The output of a command", "command");
+    m_compare = new QComboBox;
+    const std::pair<const char *, const char *> comparisons[] = {
+        {"is", "is"},          {"is not", "not"},        {"is less than", "less"}, {"is more than", "more"},
+        {"is at most", "most"}, {"is at least", "least"}, {"has", "has"},           {"doesn't have", "not_has"},
+    };
+    for (const auto &[name, how] : comparisons)
+        m_compare->addItem(name, how);
     m_text = new QLineEdit;
     m_index = new QSpinBox;
     m_index->setRange(1, 1000);
@@ -254,6 +270,9 @@ QWidget *LoopsDialog::buildStepForm()
     m_onFail->addItem("Skip the step", "skip");
     m_form->addRow("Do", m_type);
     m_form->addRow("If", m_check);
+    m_form->addRow("Variable", m_variable);
+    m_form->addRow("Set to", m_from);
+    m_form->addRow("Condition", m_compare);
     m_form->addRow("Text", m_text);
     m_sound = new SoundPicker(false);
     m_form->addRow("Sound", m_sound);
@@ -267,7 +286,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_form->addRow("If it fails", m_onFail);
     lay->addLayout(m_form);
 
-    for (QComboBox *c : {m_type, m_check})  // they decide which fields there are
+    for (QComboBox *c : {m_type, m_check, m_from})  // they decide which fields there are
         connect(c, &QComboBox::currentIndexChanged, this, [this] {
             if (m_loading)
                 return;
@@ -275,13 +294,19 @@ QWidget *LoopsDialog::buildStepForm()
             showStep();
         });
     connect(m_text, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
+    connect(m_variable, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
     connect(m_sound, &SoundPicker::changed, this, &LoopsDialog::readStep);
     for (QSpinBox *s : {m_index, m_x, m_y, m_count})
         connect(s, &QSpinBox::valueChanged, this, &LoopsDialog::readStep);
     connect(m_seconds, &QDoubleSpinBox::valueChanged, this, &LoopsDialog::readStep);
-    for (QComboBox *c : {m_direction, m_key, m_onFail})
+    for (QComboBox *c : {m_compare, m_direction, m_key, m_onFail})
         connect(c, &QComboBox::currentIndexChanged, this, &LoopsDialog::readStep);
 
+    m_insert = button("INSERT VARIABLE", "Use the value of a variable in this text");
+    m_insert->setObjectName("menu");
+    auto *variables = new QMenu(m_insert);
+    connect(variables, &QMenu::aboutToShow, this, &LoopsDialog::fillVariableMenu);
+    m_insert->setMenu(variables);
     m_pick = button("PICK FROM SCREEN", "Choose from what the phone shows now");
     connect(m_pick, &QPushButton::clicked, this, &LoopsDialog::pick);
     m_test = button("TEST THIS STEP", "Run only this step, once, on the phone below");
@@ -299,9 +324,15 @@ QWidget *LoopsDialog::buildStepForm()
         }
         m_testRow = row;
         m_testSerial = phone();
-        run(one);
+        // The other steps don't run, so use the values of the last run.
+        const Variables::Map last = m_runner->variables(phone());
+        Variables::Map start;
+        for (const QString &v : m_loop.variables())
+            start[v] = last.value(v);
+        run(one, start);
     });
     lay->addSpacing(6);
+    lay->addWidget(m_insert);
     lay->addWidget(m_pick);
     lay->addWidget(m_test);
     lay->addStretch();
@@ -337,6 +368,11 @@ QWidget *LoopsDialog::buildRunBar()
     m_progress->setTextVisible(false);
     m_progress->setFixedHeight(6);
     lay->addWidget(m_progress);
+    m_values = new QLabel;  // of the variables, if there are any
+    m_values->setTextFormat(Qt::PlainText);
+    m_values->setMinimumWidth(1);  // cut off instead of widening the window
+    m_values->setVisible(false);
+    lay->addWidget(m_values);
 
     auto *row = new QHBoxLayout;
     row->setSpacing(10);
@@ -491,7 +527,9 @@ void LoopsDialog::refreshStepList()
         auto *item = new QListWidgetItem(s.describe(true), m_steps);
         item->setData(StepDelegate::DepthRole, blocks[i].depth);
         item->setData(StepDelegate::BlockRole, s.isBlock());
-        const QString problem = s.problem().isEmpty() ? blocks[i].problem : s.problem();
+        const QString problem = !s.problem().isEmpty()         ? s.problem()
+                                : !blocks[i].problem.isEmpty() ? blocks[i].problem
+                                                               : m_loop.unknownVariable(i);
         if (!problem.isEmpty()) {
             item->setData(StepDelegate::ProblemRole, true);
             item->setData(StepDelegate::DetailRole, "incomplete");
@@ -523,7 +561,7 @@ void LoopsDialog::addStep(const QString &kind)
         s.text = "https://";
     if (type == "wait")
         s.seconds = 2;
-    if (type == "command")
+    if (type == "command" || type == "set")
         s.seconds = 30;
     if (type == "sound")
         s.text = "chime";
@@ -540,7 +578,9 @@ void LoopsDialog::addStep(const QString &kind)
     refreshStepList();
     selectStep(row);
     setDirty(true);
-    if (m_form->isRowVisible(m_text))
+    if (m_form->isRowVisible(m_variable))
+        m_variable->setFocus();
+    else if (m_form->isRowVisible(m_text))
         m_text->setFocus();
     if (type == "command")
         message("Commands run on this computer and can do anything you can. Only use ones that you understand.", true);
@@ -581,6 +621,9 @@ void LoopsDialog::showStep()
     m_loading = true;
     m_type->setCurrentIndex(m_type->findData(s.type));
     m_check->setCurrentIndex(m_check->findData(s.check));
+    m_variable->setText(s.name);
+    m_from->setCurrentIndex(m_from->findData(s.from));
+    m_compare->setCurrentIndex(m_compare->findData(s.compare));
     m_text->setText(s.type == "sound" ? QString() : s.text);
     m_sound->setValue(s.type == "sound" ? s.text : QString("chime"));
     m_index->setValue(s.index);
@@ -595,10 +638,15 @@ void LoopsDialog::showStep()
 
     const QString t = any ? s.type : QString();
     const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
-                      || (t == "if" && s.checkHasText()) || t == "command";
+                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set";
+    const bool compares = t == "if" && s.check == "variable";
     m_form->setRowVisible(m_type, any && !s.isBlock());
     m_form->setRowVisible(m_check, t == "if");
+    m_form->setRowVisible(m_variable, t == "set" || compares);
+    m_form->setRowVisible(m_from, t == "set");
+    m_form->setRowVisible(m_compare, compares);
     m_form->setRowVisible(m_text, text);
+    m_insert->setVisible(text);
     m_form->setRowVisible(m_index, t == "tap");
     m_form->setRowVisible(m_x, t == "tap_at");
     m_form->setRowVisible(m_y, t == "tap_at");
@@ -606,7 +654,7 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_sound, t == "sound");
     m_form->setRowVisible(m_count, t == "swipe" || t == "sound");
     m_form->setRowVisible(m_key, t == "key");
-    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || (t == "if" && s.checkWaits()) || t == "command" || t.startsWith("wait_"));
+    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || (t == "if" && s.checkWaits()) || (any && s.isCommand()) || t.startsWith("wait_"));
     m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait");
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
@@ -621,7 +669,7 @@ void LoopsDialog::showStep()
 
 void LoopsDialog::labelText(const LoopStep &s)
 {
-    const QString what = s.type == "if" ? s.check : s.type;
+    const QString what = s.isCommand() ? QString("command") : s.type == "if" ? s.check : s.type;
     QString label = "Text", example, tip;
     if (what == "open") {
         label = "Address";
@@ -631,6 +679,20 @@ void LoopsDialog::labelText(const LoopStep &s)
         label = "Sites";
         example = "example.com, example.org";
         tip = "One or more sites, separated by commas. Parts such as m.example.com are included.";
+    } else if (what == "variable") {
+        label = "Value";
+        example = "5";
+        tip = "Two numbers are compared as numbers, anything else as text";
+    } else if (what == "set" && s.from == "add") {
+        label = "Number";
+        example = "1";
+        tip = "Use a minus sign to subtract. A variable without a value counts as 0.";
+    } else if (what == "set" && s.from == "list") {
+        label = "List";
+        example = "red, green, blue";
+        tip = "Separated by commas. The first round uses the first, and after the last it starts again.";
+    } else if (what == "set") {
+        label = "Value";
     } else if (what == "round") {
         label = "Rounds";
         example = "1, 4-6, every 10";
@@ -641,8 +703,8 @@ void LoopsDialog::labelText(const LoopStep &s)
         tip = "On this computer's clock. It can go past midnight, such as 22:00-06:00.";
     } else if (what == "command") {
         label = "Command";
-        example = s.type == "if" ? "test -e ~/go.txt" : "notify-send \"Round $ANT_ROUND\"";
-        tip = "Runs in bash, in your home folder. It can use $ANT_URL, $ANT_TITLE, $ANT_ROUND, $ANT_LOOP and $ANT_SERIAL.";
+        example = s.type == "if" ? "test -e ~/go.txt" : s.type == "set" ? "date +%s" : "notify-send \"Round $ANT_ROUND\"";
+        tip = "Runs in bash, in your home folder. It can use $ANT_URL, $ANT_TITLE, $ANT_ROUND, $ANT_LOOP and $ANT_SERIAL, and your own variables, such as $ANT_COUNT for count.";
     }
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)))
         l->setText(label);
@@ -659,6 +721,9 @@ void LoopsDialog::readStep()
     if (!s.isBlock())
         s.type = m_type->currentData().toString();
     s.check = m_check->currentData().toString();
+    s.name = m_variable->text().trimmed();
+    s.from = m_from->currentData().toString();
+    s.compare = m_compare->currentData().toString();
     labelText(s);
     s.text = s.type == "sound" ? m_sound->value() : m_text->text();
     s.index = m_index->value();
@@ -671,6 +736,29 @@ void LoopsDialog::readStep()
     s.onFail = m_onFail->currentData().toString();
     refreshStepList();
     setDirty(true);
+}
+
+void LoopsDialog::fillVariableMenu()
+{
+    QMenu *menu = m_insert->menu();
+    menu->clear();
+    const int row = m_steps->currentRow();
+    const bool command = row >= 0 && row < m_loop.steps.size() && m_loop.steps[row].isCommand();
+    auto add = [&](const QString &name) {
+        const QString text = command ? "\"$ANT_" + name.toUpper() + '"' : '{' + name + '}';
+        menu->addAction(text, this, [this, text] {
+            m_text->insert(text);
+            m_text->setFocus();
+            readStep();
+        });
+    };
+    for (const QString &name : m_loop.variables())
+        if (Variables::nameProblem(name).isEmpty())
+            add(name);
+    if (!menu->isEmpty())
+        menu->addSeparator();
+    for (const QString &name : Variables::builtIn())
+        add(name);
 }
 
 // -------------------------------------------------------- pick from screen
@@ -786,10 +874,10 @@ void LoopsDialog::selectPhone(const QString &serial)
 
 QString LoopsDialog::phone() const { return m_phone->currentData().toString(); }
 
-void LoopsDialog::run(const Loop &loop)
+void LoopsDialog::run(const Loop &loop, const Variables::Map &variables)
 {
     QString error;
-    if (m_runner->start(phone(), loop, &error))
+    if (m_runner->start(phone(), loop, &error, variables))
         message({}, true);
     else
         message("Not started: " + error, false);
@@ -915,6 +1003,13 @@ void LoopsDialog::updateRun()
     const QString all = serial.isEmpty() ? QString() : m_runner->output(serial).right(3000);
     m_doing->setToolTip(all.isEmpty() ? doing.toHtmlEscaped() : "<pre>" + all.toHtmlEscaped() + "</pre>");
     m_info->setText(info);
+    QStringList values;
+    const Variables::Map variables = m_runner->variables(serial);
+    for (auto it = variables.begin(); it != variables.end(); ++it)
+        values << it.key() + " = " + (it.value().size() > 40 ? it.value().left(40) + "…" : it.value());
+    m_values->setText("Variables: " + values.join("     "));
+    m_values->setToolTip(values.join('\n').toHtmlEscaped().replace('\n', "<br>"));
+    m_values->setVisible(!values.isEmpty());
 
     // Without a last round, the bar shows the progress of the current one.
     const bool pausing = s.value("pausing").toBool();

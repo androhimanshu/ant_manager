@@ -161,6 +161,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/DeviceManager.*` | Phone list, actions, scans, IP checks |
 | `src/Touch.*` | Touch commands: builds them, and reads Chromium's answers |
 | `src/PageWatcher.*` | Follows the page open in Chromium on each phone |
+| `src/Variables.*` | Variables of loops: names, use in texts, comparing |
 | `src/Loop.*` | Loops, their steps and their files |
 | `src/LoopRunner.*` | Runs loops |
 | `src/ApiServer.*` | HTTP server and routes |

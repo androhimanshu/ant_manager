@@ -18,6 +18,7 @@ add_executable(ant-manager
   src/Adb.h src/Adb.cpp
   src/Touch.h src/Touch.cpp
   src/DeviceManager.h src/DeviceManager.cpp
+  src/Variables.h src/Variables.cpp
   src/Loop.h src/Loop.cpp
   src/LoopRunner.h src/LoopRunner.cpp
   src/PageWatcher.h src/PageWatcher.cpp

@@ -1,0 +1,85 @@
+{
+    "name": "Example 10 - Use variables",
+    "rounds": 4,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "set",
+            "name": "person",
+            "from": "list",
+            "text": "Asha, Ben, Chloe"
+        },
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "tap",
+            "text": "Close offer",
+            "on_fail": "skip"
+        },
+        {
+            "type": "tap",
+            "text": "Your name"
+        },
+        {
+            "type": "type",
+            "text": "{person} {round}"
+        },
+        {
+            "type": "tap",
+            "text": "Send form"
+        },
+        {
+            "type": "wait_text",
+            "text": "Thank you, {person} {round}",
+            "seconds": 10
+        },
+        {
+            "type": "tap",
+            "text": "Run check"
+        },
+        {
+            "type": "wait_text",
+            "text": "Result:",
+            "seconds": 10
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Result: passed",
+            "seconds": 0
+        },
+        {
+            "type": "set",
+            "name": "passed",
+            "from": "add",
+            "text": "1"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "if",
+            "check": "variable",
+            "name": "passed",
+            "compare": "least",
+            "text": "2"
+        },
+        {
+            "type": "command",
+            "text": "echo \"round $ANT_ROUND: $ANT_PERSON, $ANT_PASSED passed\" | tee -a /tmp/ant-example.txt",
+            "seconds": 10
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        }
+    ]
+}

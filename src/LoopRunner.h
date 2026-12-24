@@ -23,7 +23,8 @@ public:
     explicit LoopRunner(DeviceManager *manager, QObject *parent = nullptr);
     ~LoopRunner() override;
 
-    bool start(const QString &serial, const Loop &loop, QString *error);
+    // variables: values that the loop starts with.
+    bool start(const QString &serial, const Loop &loop, QString *error, const Variables::Map &variables = {});
     // Returns false if nothing is running. The current step is finished first.
     bool stop(const QString &serial);
     bool isRunning(const QString &serial) const;
@@ -32,6 +33,8 @@ public:
     // What the last command of the loop on this phone wrote. Not part of status(),
     // which is sent to other programs.
     QString output(const QString &serial) const;
+    // The variables of the loop on this phone, without the built-in ones. Not part of status() either.
+    Variables::Map variables(const QString &serial) const;
     // The steps that status() is about.
     QList<LoopStep> steps(const QString &serial) const;
 
@@ -45,12 +48,14 @@ private:
 
     void execute(const std::shared_ptr<Run> &run);
     Result runStep(Run &run, const LoopStep &step, QString *error);
+    Result set(Run &run, const LoopStep &step, QString *error);
+    Variables::Map values(const Run &run) const;  // all, with the built-in ones
     Result touch(Run &run, const QString &command, const QHash<QString, QString> &params, QString *error);
     // Waits until the condition is true: see LoopStep::check.
     Result waitFor(Run &run, const QString &check, const QString &text, double seconds, QString *error);
     // Answers an if: Ok = yes, Failed = no.
     Result condition(Run &run, const LoopStep &step, QString *error);
-    Result command(Run &run, const LoopStep &step, QString *error);
+    Result command(Run &run, const LoopStep &step, QString *error, QString *output = nullptr);
     Result sound(Run &run, const LoopStep &step, QString *error);
     Result open(Run &run, const LoopStep &step, QString *error);
     bool sleep(const Run &run, qint64 ms) const;  // false if stopped
@@ -62,5 +67,6 @@ private:
     QMap<QString, QJsonObject> m_status;
     QMap<QString, QList<LoopStep>> m_steps;
     QMap<QString, QString> m_output;
+    QMap<QString, Variables::Map> m_variables;
     QThreadPool m_pool;
 };

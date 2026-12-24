@@ -21,6 +21,7 @@ struct LoopRunner::Run {
     std::atomic<bool> stop{false};
     int round = 0;
     bool lastFailed = false;  // the last step of this round, not counting ifs, was skipped
+    Variables::Map variables;
     int tab = -1;  // the tab that the loop opened, if Chromium reports it
 };
 
@@ -44,9 +45,9 @@ LoopRunner::~LoopRunner()
     m_pool.waitForDone();
 }
 
-bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error)
+bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error, const Variables::Map &variables)
 {
-    *error = loop.problem();
+    *error = loop.problem(variables.keys());
     if (!error->isEmpty())
         return false;
     const auto d = m_manager->get(serial);
@@ -57,6 +58,7 @@ bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error)
     auto run = std::make_shared<Run>();
     run->serial = serial;
     run->loop = loop;
+    run->variables = variables;
     {
         QMutexLocker l(&m_lock);
         if (m_runs.contains(serial)) {
@@ -73,6 +75,7 @@ bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error)
         };
         m_steps[serial] = loop.steps;
         m_output.remove(serial);
+        m_variables[serial] = variables;
     }
     emit m_manager->logMessage("info", QString("%1: loop \"%2\" started, %3")
                                            .arg(d->title(), loop.name,
@@ -121,6 +124,12 @@ QString LoopRunner::output(const QString &serial) const
 {
     QMutexLocker l(&m_lock);
     return m_output.value(serial);
+}
+
+Variables::Map LoopRunner::variables(const QString &serial) const
+{
+    QMutexLocker l(&m_lock);
+    return m_variables.value(serial);
 }
 
 void LoopRunner::update(const Run &run, const QJsonObject &changes)
@@ -249,8 +258,17 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
 }
 
 // ----------------------------------------------------------------- steps
-LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &step, QString *error)
+LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QString *error)
 {
+    const LoopStep step = original.expanded(values(run), run.round);
+    *error = step.problem(true);
+    if (!error->isEmpty()) {
+        if (step.type == "if")  // which then answers no
+            emit m_manager->logMessage("fault", QString("%1: %2: %3").arg(run.serial, original.describe(), *error));
+        return Result::Failed;
+    }
+    if (step.type == "set")
+        return set(run, step, error);
     if (step.type == "open")
         return open(run, step, error);
     if (step.type == "tap")
@@ -285,6 +303,49 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &step, QString *
     return waitFor(run, step.type == "wait_page" ? "page" : "text", step.text, step.seconds, error);
 }
 
+Variables::Map LoopRunner::values(const Run &run) const
+{
+    Variables::Map v = run.variables;
+    const auto d = m_manager->get(run.serial);
+    const QDateTime now = QDateTime::currentDateTime();
+    v["round"] = QString::number(run.round);
+    v["loop"] = run.loop.name;
+    v["phone"] = d ? Variables::clean(d->title()) : QString();
+    v["serial"] = run.serial;
+    v["url"] = d ? Variables::clean(d->page.url) : QString();
+    v["title"] = d ? Variables::clean(d->page.title) : QString();
+    v["date"] = now.toString("yyyy-MM-dd");
+    v["time"] = now.toString("HH:mm");
+    return v;
+}
+
+LoopRunner::Result LoopRunner::set(Run &run, const LoopStep &step, QString *error)
+{
+    const QString name = step.name.toLower();
+    QString value = step.text;
+    if (step.from == "add") {
+        double number = 0, more = 0;
+        const QString before = run.variables.value(name);
+        if (!before.isEmpty() && !Variables::toNumber(before, &number)) {
+            *error = "its value \"" + before.left(60) + "\" is not a number";
+            return Result::Failed;
+        }
+        Variables::toNumber(step.text, &more);
+        value = Variables::fromNumber(number + more);
+    } else if (step.from == "command") {
+        const Result r = command(run, step, error, &value);
+        if (r != Result::Ok)
+            return r;
+    }
+    run.variables[name] = Variables::clean(value);
+    {
+        QMutexLocker l(&m_lock);
+        m_variables[run.serial] = run.variables;
+    }
+    update(run, {});  // shows it
+    return Result::Ok;
+}
+
 LoopRunner::Result LoopRunner::condition(Run &run, const LoopStep &step, QString *error)
 {
     auto answer = [](bool yes) { return yes ? Result::Ok : Result::Failed; };
@@ -296,6 +357,8 @@ LoopRunner::Result LoopRunner::condition(Run &run, const LoopStep &step, QString
         return answer(LoopStep::isTime(QTime::currentTime(), step.text));
     if (step.check == "command")
         return command(run, step, error);
+    if (step.check == "variable")
+        return answer(Variables::compare(values(run).value(step.name.toLower()), step.compare, step.text));
     return waitFor(run, step.check, step.text, step.seconds, error);
 }
 
@@ -349,17 +412,17 @@ LoopRunner::Result LoopRunner::touch(Run &run, const QString &command, const QHa
 }
 
 // Runs a command of the user in a shell on this computer.
-LoopRunner::Result LoopRunner::command(Run &run, const LoopStep &step, QString *error)
+LoopRunner::Result LoopRunner::command(Run &run, const LoopStep &step, QString *error, QString *output)
 {
     // The page is passed as variables. In the command itself, its address or
     // title could contain other commands.
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     const auto d = m_manager->get(run.serial);
-    env.insert("ANT_SERIAL", run.serial);
-    env.insert("ANT_URL", d ? d->page.url : QString());
-    env.insert("ANT_TITLE", d ? d->page.title : QString());
-    env.insert("ANT_LOOP", run.loop.name);
-    env.insert("ANT_ROUND", QString::number(run.round));
+    for (const QString &name : run.loop.variables())  // also those without a value yet
+        env.insert("ANT_" + name.toUpper(), QString());
+    const Variables::Map all = values(run);
+    for (auto it = all.begin(); it != all.end(); ++it)
+        env.insert("ANT_" + it.key().toUpper(), it.value());
 
     QProcess p;
     p.setProcessEnvironment(env);
@@ -406,8 +469,11 @@ LoopRunner::Result LoopRunner::command(Run &run, const LoopStep &step, QString *
                                                         .arg(d ? d->title() : run.serial, ok ? "finished" : "failed")
                                                         .arg(t.elapsed() / 1000.0, 0, 'f', 1)
                                                         .arg(brief.isEmpty() ? QString() : ": " + brief));
-    if (ok)
+    if (ok) {
+        if (output)
+            *output = text;
         return Result::Ok;
+    }
     const QString last = text.section('\n', -1).left(200);
     *error = late ? QString("it did not finish within %1 s").arg(step.seconds)
              : p.exitStatus() != QProcess::NormalExit ? QString("the command was ended by a signal")

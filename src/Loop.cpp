@@ -13,9 +13,10 @@
 #include <QUrl>
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
-                                      "command", "sound", "if", "else", "end_if"};
+                                      "command", "sound", "set", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
-                                       "front", "failed", "round", "time", "command"};
+                                       "front", "failed", "round", "time", "command", "variable"};
+const QStringList LoopStep::kSources = {"text", "add", "list", "command"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
 
 static constexpr int kMaxText = 500;     // see Touch.cpp
@@ -95,6 +96,18 @@ QString LoopStep::describe(bool showTyped) const
         return QString("Tap at %1, %2").arg(x).arg(y);
     if (type == "swipe")
         return "Swipe " + direction + (count > 1 ? QString(" %1 times").arg(count) : QString());
+    if (type == "set") {
+        const QString n = name.isEmpty() ? QString("a variable") : name;
+        if (from == "add")
+            return "Add " + text + " to " + n;
+        if (from == "list")
+            return "Set " + n + (showTyped ? " to the next of " + q : QString(" to the next of a list"));
+        if (from == "command")
+            return "Set " + n + (showTyped ? " to the output of " + q : QString(" to the output of a command"));
+        return "Set " + n + (showTyped ? " to " + q : QString());
+    }
+    if (type == "type" && !showTyped && !variables().isEmpty())
+        return "Type text with variables";
     if (type == "type")
         return showTyped ? "Type " + q : QString("Type %1 character%2").arg(text.size()).arg(text.size() == 1 ? "" : "s");
     if (type == "command")
@@ -118,6 +131,13 @@ QString LoopStep::describe(bool showTyped) const
             return "If the round is " + text;
         if (check == "time")
             return "If the time is " + text;
+        if (check == "variable") {
+            static const QHash<QString, QString> how = {
+                {"is", " is "},          {"not", " is not "},     {"less", " is less than "}, {"more", " is more than "},
+                {"most", " is at most "}, {"least", " is at least "}, {"has", " has "},          {"not_has", " doesn't have "},
+            };
+            return "If " + (name.isEmpty() ? QString("a variable") : name) + how.value(compare, " ? ") + q;
+        }
         if (check == "command")
             return showTyped ? "If this succeeds: " + q.mid(1, q.size() - 2) : QString("If a command succeeds");
         static const QHash<QString, QString> words = {
@@ -135,23 +155,54 @@ QString LoopStep::describe(bool showTyped) const
     return "Unknown step " + type;
 }
 
-QString LoopStep::problem() const
+QStringList LoopStep::variables() const
 {
+    return isCommand() || type == "sound" ? QStringList() : Variables::used(text);
+}
+
+LoopStep LoopStep::expanded(const Variables::Map &values, int round) const
+{
+    LoopStep s = *this;
+    if (isCommand() || type == "sound")
+        return s;
+    if (type == "set" && from == "list") {
+        const QStringList items = text.split(',');
+        s.text = items[(qMax(1, round) - 1) % items.size()].trimmed();
+    }
+    s.text = type == "open" ? Variables::expandUrl(s.text, values) : Variables::expand(s.text, values);
+    return s;
+}
+
+QString LoopStep::problem(bool isExpanded) const
+{
+    const bool open = !isExpanded && !variables().isEmpty();  // what the text will be isn't known yet
     if (!kTypes.contains(type))
         return "unknown type \"" + type + "\"";
     if (!kOnFail.contains(onFail))
         return "on_fail must be stop, retry or skip";
     if (type == "open") {
-        const QUrl url(text, QUrl::StrictMode);
+        QString t = text;
+        if (open) {  // check the parts that are known
+            static const QRegularExpression first("^\\{[A-Za-z]");
+            Variables::Map any;
+            for (const QString &v : variables())
+                any[v] = "1";
+            t = first.match(text).hasMatch() ? QString("https://x") : Variables::expandUrl(text, any);
+        }
+        const QUrl url(t, QUrl::StrictMode);
         if (text.size() > kMaxUrl || !url.isValid() || url.host().isEmpty()
             || (url.scheme() != "https" && url.scheme() != "http"))
             return "the address must start with https:// or http://";
     }
     if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || (type == "if" && checkHasText()) || type == "command") {
-        if (type == "type" ? text.isEmpty() : text.trimmed().isEmpty())
+        || (type == "if" && checkHasText()) || type == "command" || type == "set") {
+        const bool mayBeEmpty = (type == "if" && check == "variable") || (type == "set" && from == "text")
+                                || (type == "set" && from == "list" && isExpanded);
+        if (mayBeEmpty)
+            ;
+        else if (type == "type" ? text.isEmpty() : text.trimmed().isEmpty())
             return "the text is empty";
-        const int most = type == "command" || (type == "if" && (check.endsWith("site") || check == "command")) ? kMaxUrl : kMaxText;
+        const int most = isCommand() || type == "set" || (type == "if" && (check.endsWith("site") || check == "variable")) ? kMaxUrl : kMaxText;
         if (text.size() > most)
             return QString("the text is longer than %1 characters").arg(most);
         for (const QChar c : text)
@@ -160,12 +211,25 @@ QString LoopStep::problem() const
     }
     if (type == "if" && !kChecks.contains(check))
         return "check must be one of " + kChecks.join(", ");
+    if (type == "set" || (type == "if" && check == "variable")) {
+        const bool given = type == "if" && Variables::builtIn().contains(name.toLower());
+        const QString p = given ? QString() : Variables::nameProblem(name);
+        if (!p.isEmpty())
+            return p;
+    }
+    if (type == "set" && !kSources.contains(from))
+        return "from must be one of " + kSources.join(", ");
+    if (type == "if" && check == "variable" && !Variables::comparisons().contains(compare))
+        return "compare must be one of " + Variables::comparisons().join(", ");
+    double number = 0;
+    if (!open && type == "set" && from == "add" && !Variables::toNumber(text, &number))
+        return "\"" + text.left(60) + "\" is not a number";
     bool valid = true;
-    if (type == "if" && check == "round" && (isRound(1, text, &valid), !valid))
+    if (!open && type == "if" && check == "round" && (isRound(1, text, &valid), !valid))
         return "the round must look like 1, 4-6 or every 10";
-    if (type == "if" && check == "time" && (isTime({}, text, &valid), !valid))
+    if (!open && type == "if" && check == "time" && (isTime({}, text, &valid), !valid))
         return "the time must look like 09:00-17:30";
-    if (type == "if" && check.endsWith("site")) {
+    if (!open && type == "if" && check.endsWith("site")) {
         const QStringList sites = siteList(text);
         if (sites.isEmpty())
             return "the list of sites is empty";
@@ -190,7 +254,7 @@ QString LoopStep::problem() const
         return "the number of swipes must be 1 to 100";
     if (type == "key" && key != "back" && key != "enter")
         return "the key must be back or enter";
-    if ((type == "wait" || type == "open" || type == "if" || type == "command" || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
+    if ((type == "wait" || type == "open" || type == "if" || isCommand() || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
         return QString("the time must be 0 to %1 seconds").arg(kMaxSeconds);
     return {};
 }
@@ -199,10 +263,16 @@ QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
     if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || (type == "if" && checkHasText()) || type == "command" || type == "sound")
+        || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set")
         o["text"] = text;
     if (type == "if")
         o["check"] = check;
+    if (type == "set" || (type == "if" && check == "variable"))
+        o["name"] = name;
+    if (type == "set")
+        o["from"] = from;
+    if (type == "if" && check == "variable")
+        o["compare"] = compare;
     if (type == "tap" && index != 1)
         o["index"] = index;
     if (type == "tap_at") {
@@ -217,7 +287,7 @@ QJsonObject LoopStep::toJson() const
         o["count"] = count;
     if (type == "key")
         o["key"] = key;
-    if (type == "wait" || type == "open" || (type == "if" && checkWaits()) || type == "command"
+    if (type == "wait" || type == "open" || (type == "if" && checkWaits()) || isCommand()
         || type.startsWith("wait_"))
         o["seconds"] = seconds;
     if (onFail != "stop" && !isBlock())
@@ -238,6 +308,11 @@ LoopStep LoopStep::fromJson(const QJsonObject &o)
     s.key = o.value("key").toString("back");
     s.seconds = o.value("seconds").toDouble(s.type == "wait" ? 1 : s.type == "if" ? 5 : s.type == "command" ? 30 : 20);
     s.check = o.value("check").toString("site");
+    s.name = o.value("name").toString();
+    s.from = o.value("from").toString("text");
+    s.compare = o.value("compare").toString("is");
+    if (s.type == "set" && !o.contains("seconds"))
+        s.seconds = 30;
     s.onFail = o.value("on_fail").toString("stop");
     return s;
 }
@@ -280,7 +355,28 @@ QList<Loop::Block> Loop::blocks() const
     return list;
 }
 
-QString Loop::problem() const
+QStringList Loop::variables() const
+{
+    QStringList names;
+    for (const LoopStep &s : steps)
+        if (s.type == "set" && !names.contains(s.name.toLower()))
+            names << s.name.toLower();
+    return names;
+}
+
+QString Loop::unknownVariable(int step, const QStringList &known) const
+{
+    const LoopStep &s = steps[step];
+    const QStringList names = variables() + known + Variables::builtIn();
+    for (const QString &v : s.variables())
+        if (!names.contains(v))
+            return QString("no step sets the variable \"%1\". For the text itself, write {{%1}}").arg(v);
+    if (s.type == "if" && s.check == "variable" && !names.contains(s.name.toLower()))
+        return "no step sets the variable \"" + s.name + "\"";
+    return {};
+}
+
+QString Loop::problem(const QStringList &known) const
 {
     if (steps.isEmpty())
         return "the loop has no steps";
@@ -293,6 +389,11 @@ QString Loop::problem() const
     const QList<Block> nested = blocks();
     for (int i = 0; i < steps.size(); ++i) {
         const QString p = steps[i].problem().isEmpty() ? nested[i].problem : steps[i].problem();
+        if (!p.isEmpty())
+            return QString("step %1: %2").arg(i + 1).arg(p);
+    }
+    for (int i = 0; i < steps.size(); ++i) {
+        const QString p = unknownVariable(i, known);
         if (!p.isEmpty())
             return QString("step %1: %2").arg(i + 1).arg(p);
     }
