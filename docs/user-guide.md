@@ -348,8 +348,8 @@ Choose the sounds in **SETTINGS**. **PLAY** lets you hear each one before you sa
 
 | Event | Standard sound |
 |---|---|
-| Action succeeded | Rise: two rising tones |
-| Action failed | Alert: quick falling tones |
+| Airplane mode changed (on, off or cycle) | Rise: two rising tones |
+| Airplane mode failed | Alert: quick falling tones |
 | Loop finished | Chime: four rising tones |
 | Loop failed | Alarm: about a second of fast high and low tones |
 | Phone connected | None |

@@ -9,15 +9,23 @@
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QWheelEvent>
 
 static const QString kChoose = QStringLiteral("choose");
+
+// Scrolling over the list must not change the sound unnoticed.
+class NoWheelComboBox : public QComboBox
+{
+protected:
+    void wheelEvent(QWheelEvent *e) override { e->ignore(); }
+};
 
 SoundPicker::SoundPicker(bool withNone, QWidget *parent) : QWidget(parent)
 {
     auto *lay = new QHBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(6);
-    m_sounds = new QComboBox;
+    m_sounds = new NoWheelComboBox;
     if (withNone)
         m_sounds->addItem("None", "none");
     for (const Sound::BuiltIn &b : Sound::builtIns())

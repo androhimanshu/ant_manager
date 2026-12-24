@@ -144,8 +144,8 @@ const QList<BuiltIn> &builtIns()
 const QList<EventInfo> &events()
 {
     static const QList<EventInfo> list = {
-        {ActionOk, "action_ok", "Action succeeded", "rise"},
-        {ActionFailed, "action_failed", "Action failed", "alert"},
+        {ActionOk, "action_ok", "Airplane mode changed", "rise"},
+        {ActionFailed, "action_failed", "Airplane mode failed", "alert"},
         {LoopOk, "loop_ok", "Loop finished", "chime"},
         {LoopFailed, "loop_failed", "Loop failed", "alarm"},
         {PhoneFound, "phone_found", "Phone connected", "none"},
