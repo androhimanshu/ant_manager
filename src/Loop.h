@@ -7,9 +7,9 @@
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, if, else, end_if
+    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, if, else, end_if
     static const QStringList kTypes;
-    static const QStringList kChecks;  // site, page, text
+    static const QStringList kChecks;  // site, not_site, page, text
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
@@ -19,15 +19,18 @@ struct LoopStep {
     QString direction = "up"; // swipe
     int count = 1;            // swipe
     QString key = "back";     // key: back or enter
-    double seconds = 20;      // wait: how long. open, wait_page, wait_text, if: time limit
-    QString check = "site";   // if: whether text is the site, in the address, or on the page
+    double seconds = 20;      // wait: how long. open, wait_page, wait_text, command, if: time limit
+    QString check = "site";   // if: whether text lists the site, doesn't, is in the address, or on the page
     QString onFail = "stop";
 
     // if, else, end_if: they decide which of the other steps run.
     bool isBlock() const { return type == "if" || type == "else" || type == "end_if"; }
-    // Whether the address belongs to the site, or to a part of it such as m.example.com.
-    static bool isSite(const QString &url, const QString &site);
-    // For people. Typed text is only included if showTyped is set, as it can be private.
+    // Whether the address belongs to one of the sites, or to a part of one such
+    // as m.example.com. The sites are separated by commas or spaces.
+    static bool isSite(const QString &url, const QString &sites);
+    static bool isWebsite(const QString &url);
+    // For people. Typed text and commands are only included if showTyped is set,
+    // as they can be private.
     QString describe(bool showTyped = false) const;
     // Empty if the step can be run, or what is wrong with it.
     QString problem() const;

@@ -5,12 +5,19 @@
 #include <QDateTime>
 #include <QJsonArray>
 #include <QMutexLocker>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QDir>
 #include <QThread>
+
+#include <signal.h>
+#include <unistd.h>
 
 struct LoopRunner::Run {
     QString serial;
     Loop loop;
     std::atomic<bool> stop{false};
+    int round = 0;
     int tab = -1;  // the tab that the loop opened, if Chromium reports it
 };
 
@@ -62,6 +69,7 @@ bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error)
             {"results", QJsonArray()}, {"step_started", QJsonValue()}, {"pausing", false},
         };
         m_steps[serial] = loop.steps;
+        m_output.remove(serial);
     }
     emit m_manager->logMessage("info", QString("%1: loop \"%2\" started, %3")
                                            .arg(d->title(), loop.name,
@@ -104,6 +112,12 @@ QList<LoopStep> LoopRunner::steps(const QString &serial) const
 {
     QMutexLocker l(&m_lock);
     return m_steps.value(serial);
+}
+
+QString LoopRunner::output(const QString &serial) const
+{
+    QMutexLocker l(&m_lock);
+    return m_output.value(serial);
 }
 
 void LoopRunner::update(const Run &run, const QJsonObject &changes)
@@ -152,7 +166,7 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                           {"results", QJsonArray::fromStringList(results)}});
         if (round > 0 && !sleep(*run, qMax<qint64>(kMinPauseMs, qint64(loop.pause * 1000))))
             break;
-        ++round;
+        run->round = ++round;
         results.fill(QString());
         for (int i = 0; i < loop.steps.size() && !run->stop; ++i) {
             const LoopStep &step = loop.steps[i];
@@ -250,6 +264,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &step, QString *
     }
     if (step.type == "key")
         return m_manager->pressKey(run.serial, step.key, error) ? Result::Ok : Result::Failed;
+    if (step.type == "command")
+        return command(run, step, error);
     if (step.type == "wait") {
         sleep(run, qint64(step.seconds * 1000));
         return Result::Ok;
@@ -271,7 +287,10 @@ LoopRunner::Result LoopRunner::waitFor(Run &run, const QString &check, const QSt
             return Result::PhoneGone;
         if (check != "text") {
             const Page &p = d->page;
-            if (p.known && (check == "site" ? LoopStep::isSite(p.url, text) : p.url.contains(text, Qt::CaseInsensitive)))
+            // A blank page or a local file is not another site.
+            if (p.known && (check == "site"       ? LoopStep::isSite(p.url, text)
+                            : check == "not_site" ? LoopStep::isWebsite(p.url) && !LoopStep::isSite(p.url, text)
+                                                  : p.url.contains(text, Qt::CaseInsensitive)))
                 return Result::Ok;
             last = !p.known ? "Chromium is not connected" : "the address is still " + p.url.left(200);
         } else {
@@ -296,6 +315,72 @@ LoopRunner::Result LoopRunner::touch(Run &run, const QString &command, const QHa
     if (r.value("ok").toBool())
         return Result::Ok;
     *error = r.value("error").toString();
+    return Result::Failed;
+}
+
+// Runs a command of the user in a shell on this computer.
+LoopRunner::Result LoopRunner::command(Run &run, const LoopStep &step, QString *error)
+{
+    // The page is passed as variables. In the command itself, its address or
+    // title could contain other commands.
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    const auto d = m_manager->get(run.serial);
+    env.insert("ANT_SERIAL", run.serial);
+    env.insert("ANT_URL", d ? d->page.url : QString());
+    env.insert("ANT_TITLE", d ? d->page.title : QString());
+    env.insert("ANT_LOOP", run.loop.name);
+    env.insert("ANT_ROUND", QString::number(run.round));
+
+    QProcess p;
+    p.setProcessEnvironment(env);
+    p.setWorkingDirectory(QDir::homePath());
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.setChildProcessModifier([] { ::setpgid(0, 0); });  // to end it with everything it started
+    QElapsedTimer t;
+    t.start();
+    p.start("bash", {"-c", step.text});
+    if (!p.waitForStarted(5000)) {
+        *error = "could not start bash: " + p.errorString();
+        return Result::Failed;
+    }
+    const pid_t group = pid_t(p.processId());
+    QByteArray out;
+    auto read = [&] { out = (out + p.readAll()).right(20000); };
+    bool late = false;
+    while (!p.waitForFinished(50) && p.state() != QProcess::NotRunning) {
+        read();
+        late = t.elapsed() >= step.seconds * 1000;
+        if (!late && !run.stop)
+            continue;
+        ::kill(-group, SIGTERM);
+        if (!p.waitForFinished(2000)) {
+            ::kill(-group, SIGKILL);
+            p.waitForFinished(2000);
+        }
+        break;
+    }
+    read();
+
+    const QString text = QString::fromUtf8(out).trimmed();
+    {
+        QMutexLocker l(&m_lock);
+        m_output[run.serial] = text;
+    }
+    const QString brief = text.size() > 500 ? "…" + text.right(500) : text;
+    if (run.stop)
+        return Result::Failed;
+    const bool ok = !late && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+    emit m_manager->logMessage(ok ? "ok" : "fault", QString("%1: command %2 after %3 s%4")
+                                                        .arg(d ? d->title() : run.serial, ok ? "finished" : "failed")
+                                                        .arg(t.elapsed() / 1000.0, 0, 'f', 1)
+                                                        .arg(brief.isEmpty() ? QString() : ": " + brief));
+    if (ok)
+        return Result::Ok;
+    const QString last = text.section('\n', -1).left(200);
+    *error = late ? QString("it did not finish within %1 s").arg(step.seconds)
+             : p.exitStatus() != QProcess::NormalExit ? QString("the command was ended by a signal")
+                                                      : QString("exit code %1%2").arg(p.exitCode()).arg(last.isEmpty() ? QString() : ", " + last);
     return Result::Failed;
 }
 

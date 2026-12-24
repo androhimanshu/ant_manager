@@ -47,11 +47,12 @@ private:
     bool askToSave();        // false = the user wants to stay
     void setDirty(bool dirty);
 
-    void addStep(const QString &type);
+    void addStep(const QString &kind);
     void moveStep(int by);
     void removeStep();
     void selectStep(int row);
     void showStep();
+    void labelText(const LoopStep &s);
     void readStep();         // from the form into m_loop
     void refreshStepList();
 

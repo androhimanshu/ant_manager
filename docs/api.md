@@ -378,7 +378,7 @@ When it has ended, `running` is false, `stopped` tells whether it was stopped on
 | 404 | No such phone or loop |
 | 409 | The phone is offline or already runs a loop, or there is nothing to stop |
 
-`GET /api/loops` returns every loop with its steps, **including typed text**.
+`GET /api/loops` returns every loop with its steps, **including typed text and commands**. Loops can't be created or changed through the API.
 
 ## Connect a Wi-Fi phone
 

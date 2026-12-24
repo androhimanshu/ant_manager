@@ -206,6 +206,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Wait | Waits a fixed time |
 | Wait for a page | Waits until the address contains a text |
 | Wait for text | Waits until a text is on the page, on or off screen |
+| Run a command | Runs a command on this computer. See [below](#commands). |
 | If / else | Runs different steps depending on the page. See below. |
 
 **PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
@@ -230,13 +231,47 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 
 | If | True when |
 |---|---|
-| The site is | The page belongs to the site, including parts such as `m.example.com`. `notexample.com` doesn't count. |
+| The site is | The page belongs to the site, including parts such as `m.example.com`. `notexample.com` doesn't count. Only the name matters: `example.com` and `example.com/anything` are the same, on the page and in this field. For several sites, separate them with commas. |
+| The site is not in the list | A website is open that is none of the listed sites. Blank pages and files on the phone don't count. |
 | The address has | The text is anywhere in the address |
 | The page shows the text | The text is on the page, on or off screen |
 
 A new page takes a moment to open, so the If waits for its condition for up to **Wait up to**, 5 seconds by default. As soon as it is true, the steps under If run. If it isn't true by then, the steps under Else run. The whole time passes before every Else, so shorten it if that is too slow.
 
+**ADD STEP → If the site is not in a list** adds an If that is set up for leaving unexpected sites:
+
+```text
+3.  If the site is not in "mysite.com, example.org"
+4.        Press Back
+5.  Else
+6.  End if
+```
+
+List every site that is fine, including the one the loop starts on. Some links pass through another site for a moment before they reach the expected one. If that sets it off too early, put a short **Wait** before the If.
+
 A condition that is already true on the old page counts immediately. **TEST THIS STEP** on an If shows the answer for the page that is open now. Removing one of the three rows removes all three, but keeps the steps in between.
+
+### Commands
+
+**Run a command** runs a line in `bash` on this computer, in your home folder, and waits until it ends. For example, to note each round in a file:
+
+```bash
+echo "$(date) round $ANT_ROUND: $ANT_URL" >> ~/loop-log.txt
+```
+
+The command can use these variables:
+
+| Variable | Contents |
+|---|---|
+| `ANT_URL`, `ANT_TITLE` | The page open in Chromium |
+| `ANT_ROUND`, `ANT_LOOP` | The round and the name of the loop |
+| `ANT_SERIAL` | The phone, for example for `adb -s "$ANT_SERIAL" ...` |
+
+Always put them in double quotes, as in `"$ANT_URL"`. Never use them with `eval` or `bash -c`: a website chooses its own address and title, and could put commands in them.
+
+The step fails if the exit code isn't 0, or if the command takes longer than **Give up after**. It is then ended, together with the programs it started. **STOP** and closing the app end it too. What it writes is in the log. Commands can't ask questions, so `sudo` with a password doesn't work. To leave a program running, end the line with `> /dev/null 2>&1 &`.
+
+**Commands can do anything you can,** such as deleting your files. Read the steps of a loop you got from someone else before you start it. The API can't create or change loops, but whoever has the key can start the ones you saved.
 
 ### Examples
 
@@ -259,6 +294,8 @@ mkdir -p ~/.config/ant_manager/loops && cp -n examples/loops/*.json ~/.config/an
 | Example 3 | Fill in a form and wait for the answer |
 | Example 4 | Try up to twice more if the result is a failure, with an If inside an If |
 | Example 5 | Load a long list, then scroll through it |
+| Example 6 | Press Back on every site that isn't in a list |
+| Example 7 | Run a command that notes each round in `/tmp/ant-example.txt` |
 
 The page behaves at random, so the rounds take different paths.
 
@@ -393,7 +430,7 @@ The app has no fixed limit. It was tested with 200 simulated phones, and with 3 
 
 ## Security
 
-Anyone who can reach the server can control airplane mode on your phones, see their serial numbers and public IPs, and make your computer connect to ADB addresses. With an API key set, anyone who has the key can also see their addresses, run your loops, and read and use the pages open in Chromium, including ones where the phone is signed in. Without a key, the server refuses touch commands and loops, and doesn't give out page addresses. To protect it:
+Anyone who can reach the server can control airplane mode on your phones, see their serial numbers and public IPs, and make your computer connect to ADB addresses. With an API key set, anyone who has the key can also see their addresses, run your loops, including their commands, and read and use the pages open in Chromium, including ones where the phone is signed in. Without a key, the server refuses touch commands and loops, and doesn't give out page addresses. To protect it:
 
 - **Set an API key** if others use your network.
 - **Listen only on this computer** if nothing else needs access: set the address to `127.0.0.1`.

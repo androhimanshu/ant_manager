@@ -29,6 +29,9 @@ public:
     bool isRunning(const QString &serial) const;
     // How the loop on this phone is doing, or how the last one went.
     QJsonObject status(const QString &serial) const;
+    // What the last command of the loop on this phone wrote. Not part of status(),
+    // which is sent to other programs.
+    QString output(const QString &serial) const;
     // The steps that status() is about.
     QList<LoopStep> steps(const QString &serial) const;
 
@@ -43,8 +46,9 @@ private:
     void execute(const std::shared_ptr<Run> &run);
     Result runStep(Run &run, const LoopStep &step, QString *error);
     Result touch(Run &run, const QString &command, const QHash<QString, QString> &params, QString *error);
-    // Waits until text is the site, in the address or on the page: see LoopStep::check.
+    // Waits until the condition is true: see LoopStep::check.
     Result waitFor(Run &run, const QString &check, const QString &text, double seconds, QString *error);
+    Result command(Run &run, const LoopStep &step, QString *error);
     Result open(Run &run, const LoopStep &step, QString *error);
     bool sleep(const Run &run, qint64 ms) const;  // false if stopped
     void update(const Run &run, const QJsonObject &changes);
@@ -54,5 +58,6 @@ private:
     QMap<QString, std::shared_ptr<Run>> m_runs;  // running
     QMap<QString, QJsonObject> m_status;
     QMap<QString, QList<LoopStep>> m_steps;
+    QMap<QString, QString> m_output;
     QThreadPool m_pool;
 };

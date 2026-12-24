@@ -4,13 +4,14 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
-                                      "if", "else", "end_if"};
-const QStringList LoopStep::kChecks = {"site", "page", "text"};
+                                      "command", "if", "else", "end_if"};
+const QStringList LoopStep::kChecks = {"site", "not_site", "page", "text"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
 
 static constexpr int kMaxText = 500;     // see Touch.cpp
@@ -27,10 +28,26 @@ static QString siteOf(const QString &text)
     return host.startsWith("www.") ? host.mid(4) : host;
 }
 
-bool LoopStep::isSite(const QString &url, const QString &site)
+static QStringList siteList(const QString &text)
 {
-    const QString host = siteOf(url), wanted = siteOf(site);
-    return !wanted.isEmpty() && (host == wanted || host.endsWith('.' + wanted));
+    static const QRegularExpression separator("[,;\\s]+");
+    return text.split(separator, Qt::SkipEmptyParts);
+}
+
+bool LoopStep::isSite(const QString &url, const QString &sites)
+{
+    const QString host = siteOf(url);
+    for (const QString &site : siteList(sites)) {
+        const QString wanted = siteOf(site);
+        if (!wanted.isEmpty() && (host == wanted || host.endsWith('.' + wanted)))
+            return true;
+    }
+    return false;
+}
+
+bool LoopStep::isWebsite(const QString &url)
+{
+    return url.startsWith("https://", Qt::CaseInsensitive) || url.startsWith("http://", Qt::CaseInsensitive);
 }
 
 QString LoopStep::describe(bool showTyped) const
@@ -46,6 +63,8 @@ QString LoopStep::describe(bool showTyped) const
         return "Swipe " + direction + (count > 1 ? QString(" %1 times").arg(count) : QString());
     if (type == "type")
         return showTyped ? "Type " + q : QString("Type %1 character%2").arg(text.size()).arg(text.size() == 1 ? "" : "s");
+    if (type == "command")
+        return showTyped ? "Run " + q : QString("Run a command on this computer");
     if (type == "key")
         return key == "enter" ? "Press Enter" : "Press Back";
     if (type == "wait")
@@ -55,7 +74,7 @@ QString LoopStep::describe(bool showTyped) const
     if (type == "wait_text")
         return "Wait for " + q;
     if (type == "if")
-        return (check == "site" ? "If the site is " : check == "page" ? "If the address has " : "If the page shows ") + q;
+        return (check == "site" ? "If the site is " : check == "not_site" ? "If the site is not in " : check == "page" ? "If the address has " : "If the page shows ") + q;
     if (type == "else")
         return "Else";
     if (type == "end_if")
@@ -75,19 +94,27 @@ QString LoopStep::problem() const
             || (url.scheme() != "https" && url.scheme() != "http"))
             return "the address must start with https:// or http://";
     }
-    if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text" || type == "if") {
+    if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text" || type == "if"
+        || type == "command") {
         if (type == "type" ? text.isEmpty() : text.trimmed().isEmpty())
             return "the text is empty";
-        if (text.size() > kMaxText)
-            return QString("the text is longer than %1 characters").arg(kMaxText);
+        const int most = type == "command" || (type == "if" && check.endsWith("site")) ? kMaxUrl : kMaxText;
+        if (text.size() > most)
+            return QString("the text is longer than %1 characters").arg(most);
         for (const QChar c : text)
             if (c.category() == QChar::Other_Control)
                 return "the text must be a single line";
     }
     if (type == "if" && !kChecks.contains(check))
-        return "check must be site, page or text";
-    if (type == "if" && check == "site" && (siteOf(text).isEmpty() || text.trimmed().contains(' ')))
-        return "the site must look like example.com";
+        return "check must be site, not_site, page or text";
+    if (type == "if" && check.endsWith("site")) {
+        const QStringList sites = siteList(text);
+        if (sites.isEmpty())
+            return "the list of sites is empty";
+        for (const QString &site : sites)
+            if (siteOf(site).isEmpty())
+                return "\"" + site.left(60) + "\" does not look like example.com";
+    }
     if (type == "tap" && (index < 1 || index > 1000))
         return "the match must be 1 or more";
     if (type == "tap_at" && (x < 0 || y < 0))
@@ -98,7 +125,7 @@ QString LoopStep::problem() const
         return "the number of swipes must be 1 to 100";
     if (type == "key" && key != "back" && key != "enter")
         return "the key must be back or enter";
-    if ((type == "wait" || type == "open" || type == "if" || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
+    if ((type == "wait" || type == "open" || type == "if" || type == "command" || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
         return QString("the time must be 0 to %1 seconds").arg(kMaxSeconds);
     return {};
 }
@@ -107,7 +134,7 @@ QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
     if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || type == "if")
+        || type == "if" || type == "command")
         o["text"] = text;
     if (type == "if")
         o["check"] = check;
@@ -123,7 +150,7 @@ QJsonObject LoopStep::toJson() const
     }
     if (type == "key")
         o["key"] = key;
-    if (type == "wait" || type == "open" || type == "if" || type.startsWith("wait_"))
+    if (type == "wait" || type == "open" || type == "if" || type == "command" || type.startsWith("wait_"))
         o["seconds"] = seconds;
     if (onFail != "stop" && !isBlock())
         o["on_fail"] = onFail;
@@ -141,7 +168,7 @@ LoopStep LoopStep::fromJson(const QJsonObject &o)
     s.direction = o.value("direction").toString("up");
     s.count = o.value("count").toInt(1);
     s.key = o.value("key").toString("back");
-    s.seconds = o.value("seconds").toDouble(s.type == "wait" ? 1 : s.type == "if" ? 5 : 20);
+    s.seconds = o.value("seconds").toDouble(s.type == "wait" ? 1 : s.type == "if" ? 5 : s.type == "command" ? 30 : 20);
     s.check = o.value("check").toString("site");
     s.onFail = o.value("on_fail").toString("stop");
     return s;

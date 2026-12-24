@@ -1,0 +1,61 @@
+{
+    "name": "Example 6 - Go back from sites not in a list",
+    "rounds": 5,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Close offer",
+            "seconds": 1
+        },
+        {
+            "type": "tap",
+            "text": "Close offer"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "tap",
+            "text": "Surprise link"
+        },
+        {
+            "type": "wait",
+            "seconds": 1
+        },
+        {
+            "type": "if",
+            "check": "not_site",
+            "text": "localhost, cryptotrixy.com",
+            "seconds": 2
+        },
+        {
+            "type": "key",
+            "key": "back"
+        },
+        {
+            "type": "wait_page",
+            "text": "localhost",
+            "seconds": 10
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "tap",
+            "text": "Return to start"
+        },
+        {
+            "type": "end_if"
+        }
+    ]
+}

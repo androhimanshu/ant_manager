@@ -35,7 +35,7 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"tap_at", "Tap coordinates"},     {"swipe", "Swipe"},
     {"type", "Type"},                  {"key", "Press a key"},
     {"wait", "Wait"},                  {"wait_page", "Wait for a page"},
-    {"wait_text", "Wait for text"},
+    {"wait_text", "Wait for text"},   {"command", "Run a command"},
 };
 
 static QPushButton *button(const QString &text, const QString &tip)
@@ -180,6 +180,7 @@ QWidget *LoopsDialog::buildSteps()
         menu->addAction(t.name, this, [this, type = QString(t.type)] { addStep(type); });
     menu->addSeparator();
     menu->addAction("If / else", this, [this] { addStep("if"); });
+    menu->addAction("If the site is not in a list", this, [this] { addStep("if_not_site"); });
     add->setMenu(menu);
     m_up = button("UP", "Move the step up");
     m_down = button("DOWN", "Move the step down");
@@ -209,6 +210,7 @@ QWidget *LoopsDialog::buildStepForm()
         m_type->addItem(t.name, t.type);
     m_check = new QComboBox;
     m_check->addItem("The site is", "site");
+    m_check->addItem("The site is not in the list", "not_site");
     m_check->addItem("The address has", "page");
     m_check->addItem("The page shows the text", "text");
     m_text = new QLineEdit;
@@ -491,14 +493,19 @@ void LoopsDialog::selectStep(int row)
     showStep();
 }
 
-void LoopsDialog::addStep(const QString &type)
+void LoopsDialog::addStep(const QString &kind)
 {
+    const QString type = kind == "if_not_site" ? QString("if") : kind;
     LoopStep s;
     s.type = type;
+    if (kind == "if_not_site")
+        s.check = "not_site";
     if (type == "open")
         s.text = "https://";
     if (type == "wait")
         s.seconds = 2;
+    if (type == "command")
+        s.seconds = 30;
     const int row = m_steps->currentRow() < 0 ? int(m_loop.steps.size()) : m_steps->currentRow() + 1;
     m_loop.steps.insert(row, s);
     if (type == "if") {
@@ -514,6 +521,8 @@ void LoopsDialog::addStep(const QString &type)
     setDirty(true);
     if (m_form->isRowVisible(m_text))
         m_text->setFocus();
+    if (type == "command")
+        message("Commands run on this computer and can do anything you can. Only use ones that you understand.", true);
 }
 
 void LoopsDialog::moveStep(int by)
@@ -564,7 +573,7 @@ void LoopsDialog::showStep()
 
     const QString t = any ? s.type : QString();
     const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
-                      || t == "if";
+                      || t == "if" || t == "command";
     m_form->setRowVisible(m_type, any && !s.isBlock());
     m_form->setRowVisible(m_check, t == "if");
     m_form->setRowVisible(m_text, text);
@@ -574,19 +583,29 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_direction, t == "swipe");
     m_form->setRowVisible(m_count, t == "swipe");
     m_form->setRowVisible(m_key, t == "key");
-    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t == "if" || t.startsWith("wait_"));
+    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t == "if" || t == "command" || t.startsWith("wait_"));
     m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait");
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" ? "Wait up to" : "Give up after");
-    if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)))
-        l->setText(t == "open" ? "Address" : t == "wait_page" ? "Address has"
-                   : t == "if" && s.check == "site" ? "Site" : "Text");
+    labelText(s);
     m_pick->setVisible(t == "tap" || t == "tap_at");
     m_test->setVisible(any && t != "else" && t != "end_if");
     m_remove->setToolTip(s.isBlock() ? "Remove the If, Else and End if, but keep the steps in between" : "Remove the step");
     m_up->setEnabled(any && row > 0);
     m_down->setEnabled(any && row < m_loop.steps.size() - 1);
     m_remove->setEnabled(any);
+}
+
+void LoopsDialog::labelText(const LoopStep &s)
+{
+    const bool sites = s.type == "if" && s.check.endsWith("site");
+    if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)))
+        l->setText(s.type == "open" ? "Address" : s.type == "wait_page" ? "Address has" : sites ? "Sites"
+                   : s.type == "command" ? "Command" : "Text");
+    m_text->setPlaceholderText(sites ? "example.com, example.org" : s.type == "command" ? "notify-send \"Round $ANT_ROUND\"" : QString());
+    m_text->setToolTip(sites ? "One or more sites, separated by commas. Parts such as m.example.com are included."
+                       : s.type == "command" ? "Runs in bash, in your home folder. It can use $ANT_URL, $ANT_TITLE, $ANT_ROUND, "
+                                               "$ANT_LOOP and $ANT_SERIAL." : QString());
 }
 
 void LoopsDialog::readStep()
@@ -598,8 +617,7 @@ void LoopsDialog::readStep()
     if (!s.isBlock())
         s.type = m_type->currentData().toString();
     s.check = m_check->currentData().toString();
-    if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)); l && s.type == "if")
-        l->setText(s.check == "site" ? "Site" : "Text");
+    labelText(s);
     s.text = m_text->text();
     s.index = m_index->value();
     s.x = m_x->value();
@@ -842,6 +860,9 @@ void LoopsDialog::updateRun()
         doing = name + ": " + s.value("doing").toString();
         if (!running && s.value("condition").isBool())
             doing += s.value("condition").toBool() ? ". Last If: yes" : ". Last If: no";
+        const QString output = m_runner->output(serial);
+        if (!running && !failed && !output.isEmpty())
+            doing += "\nOutput: " + output.section('\n', -1).left(150);
         if (running && first < 0)
             doing += name == m_savedName ? "\nThis run started before your changes." : "\nYou are looking at another loop.";
         const QDateTime end = running ? QDateTime::currentDateTime() : timeOf(s, "ended");
@@ -849,7 +870,8 @@ void LoopsDialog::updateRun()
                                                         duration(timeOf(s, "started").msecsTo(end)));
     }
     m_doing->setText(doing);
-    m_doing->setToolTip(doing.toHtmlEscaped());
+    const QString all = serial.isEmpty() ? QString() : m_runner->output(serial).right(3000);
+    m_doing->setToolTip(all.isEmpty() ? doing.toHtmlEscaped() : "<pre>" + all.toHtmlEscaped() + "</pre>");
     m_info->setText(info);
 
     // Without a last round, the bar shows the progress of the current one.

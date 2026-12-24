@@ -1,0 +1,42 @@
+{
+    "name": "Example 7 - Run a command",
+    "rounds": 3,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Close offer",
+            "seconds": 1
+        },
+        {
+            "type": "tap",
+            "text": "Close offer"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "tap",
+            "text": "Count me"
+        },
+        {
+            "type": "wait_text",
+            "text": "Counted",
+            "seconds": 10
+        },
+        {
+            "type": "command",
+            "text": "echo \"$(date +%T) round $ANT_ROUND: $ANT_TITLE, $ANT_URL\" | tee -a /tmp/ant-example.txt",
+            "seconds": 10
+        }
+    ]
+}
