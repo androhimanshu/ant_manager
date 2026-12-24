@@ -44,6 +44,10 @@ private:
     void showApiHelp();
     void openSettings();
     void openLoops(const QString &serial);
+    void showLoopMenu(const QString &serial, const QPoint &position);
+    void runLoopOnPhones();
+    // rounds: -1 = as saved. Returns false if it didn't start on every phone.
+    bool startLoop(const QString &name, const QStringList &serials, int rounds = -1);
     void openTouch(const QString &serial);
     void onTouch(const QJsonObject &r);
 
@@ -58,7 +62,8 @@ private:
     QTimer *m_renderTimer;     // merges bursts of changes into one redraw
     DeviceList m_latest;
     QLabel *m_summary, *m_serverLine, *m_requestLine, *m_empty;
-    QPushButton *m_copy, *m_serverBtn;
+    QPushButton *m_copy, *m_serverBtn, *m_stopLoops;
+    QString m_lastLoop;
     QLineEdit *m_addr;
     QCheckBox *m_soundBox;
     NetworkView *m_network;

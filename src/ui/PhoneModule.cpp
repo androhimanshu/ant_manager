@@ -62,7 +62,7 @@ PhoneModule::PhoneModule(const QString &serial, QWidget *parent) : PanelModule(p
     connect(m_touch, &QPushButton::clicked, this, [this] { emit touchRequested(m_serial); });
     m_loop = new QPushButton("LOOP");
     connect(m_loop, &QPushButton::clicked, this, [this] {
-        m_looping ? emit loopStopRequested(m_serial) : emit loopRequested(m_serial);
+        m_looping ? emit loopStopRequested(m_serial) : emit loopRequested(m_serial, m_loop->mapToGlobal(QPoint(0, m_loop->height())));
     });
     for (QPushButton *b : {m_toggle, m_cycle, m_touch, m_loop}) {
         b->setObjectName("small");
@@ -191,6 +191,6 @@ void PhoneModule::updateFrom(const Device &d)
     m_touch->setEnabled(d.online());
     m_looping = d.loop.running;
     m_loop->setText(m_looping ? "STOP" : "LOOP");
-    m_loop->setToolTip(m_looping ? "Stop the loop after the current step" : "Make or start a loop for this phone");
+    m_loop->setToolTip(m_looping ? "Stop the loop after the current step" : "Choose a loop to run on this phone");
     m_loop->setEnabled(d.online() || m_looping);
 }

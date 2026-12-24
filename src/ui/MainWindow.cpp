@@ -7,6 +7,7 @@
 #include "../Sound.h"
 #include "LoopsDialog.h"
 #include "NetworkView.h"
+#include "RunLoopDialog.h"
 #include "SettingsDialog.h"
 #include "Theme.h"
 #include "TouchDialog.h"
@@ -22,6 +23,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPainter>
+#include <QMenu>
 #include <QPushButton>
 #include <QSplitter>
 #include <QTextBrowser>
@@ -167,6 +169,21 @@ void MainWindow::build()
         connect(b, &QPushButton::clicked, this, [this, action] { m_manager->performManyAsync(action); });
         ml->addWidget(b);
     }
+    ml->addSpacing(8);
+    auto *run = new QPushButton("RUN LOOP");
+    run->setToolTip("Choose a loop and the phones to run it on");
+    connect(run, &QPushButton::clicked, this, &MainWindow::runLoopOnPhones);
+    m_stopLoops = new QPushButton("STOP LOOPS");
+    m_stopLoops->setToolTip("Stop every running loop after its current step");
+    m_stopLoops->setEnabled(false);
+    connect(m_stopLoops, &QPushButton::clicked, this, [this] {
+        for (const Device &d : m_manager->snapshot())
+            m_runner->stop(d.serial);
+    });
+    for (QPushButton *b : {run, m_stopLoops}) {
+        b->setCursor(Qt::PointingHandCursor);
+        ml->addWidget(b);
+    }
     ml->addStretch();
     m_addr = new QLineEdit;
     m_addr->setPlaceholderText("Wi-Fi phone, e.g. 192.168.1.50:5555");
@@ -202,7 +219,7 @@ void MainWindow::build()
     m_network = new NetworkView;
     connect(m_network, &NetworkView::actionRequested, m_manager, &DeviceManager::performAsync);
     connect(m_network, &NetworkView::ipCheckRequested, this, [this](const QString &s) { m_manager->checkPublicIpAsync(s, 0); });
-    connect(m_network, &NetworkView::loopRequested, this, &MainWindow::openLoops);
+    connect(m_network, &NetworkView::loopRequested, this, &MainWindow::showLoopMenu);
     connect(m_network, &NetworkView::loopStopRequested, m_runner, &LoopRunner::stop);
     connect(m_network, &NetworkView::touchRequested, this, &MainWindow::openTouch);
     wl->addWidget(m_network, 1);
@@ -249,16 +266,19 @@ void MainWindow::render(const DeviceList &devices)
         m_loops->setDevices(devices);
     m_empty->setVisible(devices.isEmpty());
 
-    int online = 0, air = 0;
+    int online = 0, air = 0, loops = 0;
     for (const Device &d : devices) {
         online += d.online();
         air += d.online() && d.airplane == 1;
+        loops += d.loop.running;
     }
+    m_stopLoops->setEnabled(loops > 0);
     if (devices.isEmpty())
         m_summary->setText("Waiting for phones.");
     else
-        m_summary->setText(QString("%1 of %2 phone%3 online, %4 in airplane mode.")
-                               .arg(online).arg(devices.size()).arg(devices.size() == 1 ? "" : "s").arg(air));
+        m_summary->setText(QString("%1 of %2 phone%3 online, %4 in airplane mode%5.")
+                               .arg(online).arg(devices.size()).arg(devices.size() == 1 ? "" : "s").arg(air)
+                               .arg(loops ? QString(", %1 running a loop").arg(loops) : QString()));
 }
 
 void MainWindow::log(const QString &level, const QString &message)
@@ -303,6 +323,53 @@ void MainWindow::onTouch(const QJsonObject &r)
     log(ok ? "ok" : "fault", QString("%1: %2").arg(r.value("device").toString(),
         ok ? r.value("reply").toString()
            : r.value("command").toString() + " failed. " + r.value("error").toString()));
+}
+
+void MainWindow::showLoopMenu(const QString &serial, const QPoint &position)
+{
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const QStringList names = LoopStore::names();
+    for (const QString &name : names)
+        menu->addAction(QString(name).replace('&', "&&"), this, [this, name, serial] { startLoop(name, {serial}); });
+    if (names.isEmpty())
+        menu->addAction("No loops yet")->setEnabled(false);
+    menu->addSeparator();
+    menu->addAction("Make or change loops…", this, [this, serial] { openLoops(serial); });
+    menu->popup(position);
+}
+
+void MainWindow::runLoopOnPhones()
+{
+    if (LoopStore::names().isEmpty())
+        return openLoops({});  // to make one first
+    RunLoopDialog dlg(m_manager->snapshot(), m_lastLoop, this);
+    if (dlg.exec() == QDialog::Accepted)
+        startLoop(dlg.loop(), dlg.serials(), dlg.rounds());
+}
+
+bool MainWindow::startLoop(const QString &name, const QStringList &serials, int rounds)
+{
+    Loop loop;
+    QString error;
+    if (!LoopStore::load(name, &loop, &error)) {
+        log("fault", "Loop not started: " + error);
+        return false;
+    }
+    m_lastLoop = name;
+    if (rounds >= 0)
+        loop.rounds = rounds;
+    bool ok = true;
+    for (const QString &serial : serials) {
+        if (m_runner->start(serial, loop, &error))
+            continue;
+        ok = false;
+        const auto d = m_manager->get(serial);
+        log("fault", QString("%1: loop \"%2\" not started: %3").arg(d ? d->title() : serial, name, error));
+    }
+    if (!ok)
+        beep(false);
+    return ok;
 }
 
 void MainWindow::openLoops(const QString &serial)

@@ -172,6 +172,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/Widgets.*` | Phone icon, IP display, panel background |
 | `src/ui/TouchDialog.*` | Touch control window |
 | `src/ui/LoopsDialog.*` | Loops window |
+| `src/ui/RunLoopDialog.*` | Chooses a loop and the phones to run it on |
 | `src/ui/StepDelegate.*` | Draws a step in the loops window, and how it went |
 | `src/ui/SettingsDialog.*` | Settings window |
 | `src/ui/Theme.*` | Colours, fonts, style sheet |

@@ -92,6 +92,8 @@ The header shows how many phones are online and in airplane mode, the server add
 
 **ON**, **OFF**, **TOGGLE** and **CYCLE** act on every online phone at the same time, without asking for confirmation. TOGGLE flips each phone separately, so phones in different states stay different.
 
+**RUN LOOP** starts a [loop](#loops) on several phones at once, and **STOP LOOPS** stops all running ones.
+
 This bar also has a box for adding a [Wi-Fi phone](#wi-fi-phones), a **RESCAN** button that looks for phones immediately, and the **Beep** switch.
 
 ### Network map
@@ -117,7 +119,7 @@ Each box shows the phone's name, the [page open in Chromium](#open-page), serial
 | CYCLE | Turns airplane mode on, waits, then turns it off |
 | Public IP | Checks the address again |
 | TOUCH | Opens [touch control](#touch-control) for this phone |
-| LOOP | Opens [loops](#loops) for this phone. While a loop runs, this is **STOP**. |
+| LOOP | Lists your [loops](#loops). Click one to run it on this phone. While a loop runs, this is **STOP**. |
 
 Hover over an amber message or the IP display for more detail.
 
@@ -315,7 +317,14 @@ The panel at the bottom shows the current step, the round, the total time and a 
 
 You can look at or change other loops meanwhile. If you change the one that is running, its marks disappear, as the run goes on with the old steps.
 
-**STOP** lets the current step finish first. Each phone runs one loop at a time, and different phones can run loops at once. Closing the app stops all loops. Changing a loop doesn't affect one that is running.
+You don't need the LOOPS window to run a saved loop:
+
+- **On one phone:** press **LOOP** in its box and click the loop.
+- **On several phones:** press **RUN LOOP** in the bar at the top, choose the loop and tick the phones. You can also choose another number of rounds for this run.
+
+Every phone runs the loop at its own pace. If it fails on one, the others go on. Phones can run different loops too, but only one each. To see the steps of a run, open **LOOPS** and choose the phone.
+
+**STOP** lets the current step finish first. Closing the app stops all loops. Changing a loop doesn't affect one that is running.
 
 Loops are files in `~/.config/ant_manager/loops`, which you can copy or back up. **Typed text is saved in them unencrypted, so don't put passwords in loops.** It is not written to the log.
 

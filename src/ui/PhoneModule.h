@@ -26,7 +26,7 @@ signals:
     void actionRequested(const QString &serial, const QString &action);
     void ipCheckRequested(const QString &serial);
     void touchRequested(const QString &serial);
-    void loopRequested(const QString &serial);
+    void loopRequested(const QString &serial, const QPoint &menuPosition);
     void loopStopRequested(const QString &serial);
 
 private:

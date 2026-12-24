@@ -78,6 +78,12 @@ QComboBox QAbstractItemView, QMenu { background: @face; color: @legend; border: 
     selection-background-color: @cyan; selection-color: #000; }
 QMenu::item { padding: 6px 18px; }
 QMenu::item:selected { background: @cyan; color: #000; }
+QMenu::item:disabled { color: @panelLo; background: transparent; }
+QMenu::separator { height: 1px; background: @panelLo; margin: 4px 0; }
+QListWidget#loops::indicator { width: 14px; height: 14px; border: 1px solid @legendDim; border-radius: 2px;
+    background: @face; }
+QListWidget#loops::indicator:checked { background: @green; border-color: @green; image: url(:/images/check.png); }
+QListWidget#loops::item:disabled { color: @unlit; }
 QCheckBox { spacing: 8px; color: @legendDim; }
 QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid @legendDim;
     border-radius: 2px; background: @face; }
