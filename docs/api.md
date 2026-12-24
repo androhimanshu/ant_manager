@@ -358,14 +358,14 @@ curl -H 'X-API-Key: YOUR_KEY' -X POST http://localhost:8765/api/devices/SERIAL/l
   "status": {
     "running": true, "loop": "My loop",
     "round": 2, "rounds": 5, "step": 4, "steps": 5,
-    "doing": "Tap \"Check transaction\"", "skipped": 0,
+    "doing": "Tap \"Check transaction\"", "skipped": 0, "condition": null,
     "ok": null, "error": null,
     "started": "2026-12-24T17:38:36", "ended": null
   }
 }
 ```
 
-When it has ended, `running` is false, `stopped` tells whether it was stopped on request, `ok` is true if every round was completed, and `error` holds the round, the step and the reason if it failed.
+When it has ended, `running` is false, `stopped` tells whether it was stopped on request, `ok` is true if every round was completed, and `error` holds the round, the step and the reason if it failed. `condition` is the answer of the last If, or `null` if there was none.
 
 | Status | Meaning |
 |---|---|

@@ -8,7 +8,9 @@
 #include <QStandardPaths>
 #include <QUrl>
 
-const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text"};
+const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
+                                      "if", "else", "end_if"};
+const QStringList LoopStep::kChecks = {"site", "page", "text"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
 
 static constexpr int kMaxText = 500;     // see Touch.cpp
@@ -16,6 +18,20 @@ static constexpr int kMaxUrl = 4000;
 static constexpr int kMaxSeconds = 3600;
 
 static QString secondsText(double s) { return QString::number(s) + (s == 1 ? " second" : " seconds"); }
+
+// "https://www.Example.com/a" -> "example.com". Empty if it isn't a site.
+static QString siteOf(const QString &text)
+{
+    const QString t = text.trimmed();
+    QString host = QUrl(t.contains("://") ? t : "https://" + t).host().toLower();
+    return host.startsWith("www.") ? host.mid(4) : host;
+}
+
+bool LoopStep::isSite(const QString &url, const QString &site)
+{
+    const QString host = siteOf(url), wanted = siteOf(site);
+    return !wanted.isEmpty() && (host == wanted || host.endsWith('.' + wanted));
+}
 
 QString LoopStep::describe(bool showTyped) const
 {
@@ -38,6 +54,12 @@ QString LoopStep::describe(bool showTyped) const
         return "Wait for an address with " + q;
     if (type == "wait_text")
         return "Wait for " + q;
+    if (type == "if")
+        return (check == "site" ? "If the site is " : check == "page" ? "If the address has " : "If the page shows ") + q;
+    if (type == "else")
+        return "Else";
+    if (type == "end_if")
+        return "End if";
     return "Unknown step " + type;
 }
 
@@ -53,7 +75,7 @@ QString LoopStep::problem() const
             || (url.scheme() != "https" && url.scheme() != "http"))
             return "the address must start with https:// or http://";
     }
-    if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text") {
+    if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text" || type == "if") {
         if (type == "type" ? text.isEmpty() : text.trimmed().isEmpty())
             return "the text is empty";
         if (text.size() > kMaxText)
@@ -62,6 +84,10 @@ QString LoopStep::problem() const
             if (c.category() == QChar::Other_Control)
                 return "the text must be a single line";
     }
+    if (type == "if" && !kChecks.contains(check))
+        return "check must be site, page or text";
+    if (type == "if" && check == "site" && (siteOf(text).isEmpty() || text.trimmed().contains(' ')))
+        return "the site must look like example.com";
     if (type == "tap" && (index < 1 || index > 1000))
         return "the match must be 1 or more";
     if (type == "tap_at" && (x < 0 || y < 0))
@@ -72,7 +98,7 @@ QString LoopStep::problem() const
         return "the number of swipes must be 1 to 100";
     if (type == "key" && key != "back" && key != "enter")
         return "the key must be back or enter";
-    if ((type == "wait" || type == "open" || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
+    if ((type == "wait" || type == "open" || type == "if" || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
         return QString("the time must be 0 to %1 seconds").arg(kMaxSeconds);
     return {};
 }
@@ -80,8 +106,11 @@ QString LoopStep::problem() const
 QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
-    if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text")
+    if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
+        || type == "if")
         o["text"] = text;
+    if (type == "if")
+        o["check"] = check;
     if (type == "tap" && index != 1)
         o["index"] = index;
     if (type == "tap_at") {
@@ -94,9 +123,9 @@ QJsonObject LoopStep::toJson() const
     }
     if (type == "key")
         o["key"] = key;
-    if (type == "wait" || type == "open" || type.startsWith("wait_"))
+    if (type == "wait" || type == "open" || type == "if" || type.startsWith("wait_"))
         o["seconds"] = seconds;
-    if (onFail != "stop")
+    if (onFail != "stop" && !isBlock())
         o["on_fail"] = onFail;
     return o;
 }
@@ -112,9 +141,48 @@ LoopStep LoopStep::fromJson(const QJsonObject &o)
     s.direction = o.value("direction").toString("up");
     s.count = o.value("count").toInt(1);
     s.key = o.value("key").toString("back");
-    s.seconds = o.value("seconds").toDouble(s.type == "wait" ? 1 : 20);
+    s.seconds = o.value("seconds").toDouble(s.type == "wait" ? 1 : s.type == "if" ? 5 : 20);
+    s.check = o.value("check").toString("site");
     s.onFail = o.value("on_fail").toString("stop");
     return s;
+}
+
+QList<Loop::Block> Loop::blocks() const
+{
+    QList<Block> list(steps.size());
+    QList<int> open;  // the ifs around the current step
+    for (int i = 0; i < steps.size(); ++i) {
+        const QString &t = steps[i].type;
+        const bool closes = t == "else" || t == "end_if";
+        if (closes && open.isEmpty()) {
+            list[i].problem = "there is no If above it";
+            continue;
+        }
+        list[i].depth = int(open.size()) - (closes ? 1 : 0);
+        if (t == "if") {
+            open << i;
+            list[i].parts << i;
+        } else if (closes) {
+            Block &start = list[open.last()];
+            if (t == "else" && start.parts.size() > 1) {
+                list[i].problem = "the If already has an Else";
+                continue;
+            }
+            start.parts << i;
+            if (t == "end_if") {
+                const QList<int> parts = start.parts;
+                start.next = parts.size() == 3 ? parts[1] + 1 : i;
+                for (int p : parts)
+                    list[p].parts = parts;
+                if (parts.size() == 3)
+                    list[parts[1]].next = i;
+                open.removeLast();
+            }
+        }
+    }
+    for (int i : open)
+        list[i].problem = "its End if is missing";
+    return list;
 }
 
 QString Loop::problem() const
@@ -127,8 +195,9 @@ QString Loop::problem() const
         return QString("rounds must be 0 to %1").arg(kMaxRounds);
     if (!(pause >= 0 && pause <= kMaxSeconds))
         return QString("the pause must be 0 to %1 seconds").arg(kMaxSeconds);
+    const QList<Block> nested = blocks();
     for (int i = 0; i < steps.size(); ++i) {
-        const QString p = steps[i].problem();
+        const QString p = steps[i].problem().isEmpty() ? nested[i].problem : steps[i].problem();
         if (!p.isEmpty())
             return QString("step %1: %2").arg(i + 1).arg(p);
     }

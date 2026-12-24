@@ -56,7 +56,7 @@ bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error)
         m_runs.insert(serial, run);
         m_status[serial] = QJsonObject{
             {"running", true}, {"loop", loop.name}, {"round", 1}, {"rounds", loop.rounds}, {"step", 1},
-            {"steps", int(loop.steps.size())}, {"doing", ""}, {"skipped", 0}, {"ok", QJsonValue()},
+            {"steps", int(loop.steps.size())}, {"doing", ""}, {"skipped", 0}, {"condition", QJsonValue()}, {"ok", QJsonValue()},
             {"error", QJsonValue()}, {"started", QDateTime::currentDateTime().toString(Qt::ISODate)},
             {"ended", QJsonValue()},
         };
@@ -134,12 +134,19 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
     const Loop &loop = run->loop;
     QString error;
     int round = 0, skipped = 0;
+    const QList<Loop::Block> blocks = loop.blocks();
     while (!run->stop && error.isEmpty() && (loop.rounds == 0 || round < loop.rounds)) {
         if (round > 0 && !sleep(*run, qMax<qint64>(kMinPauseMs, qint64(loop.pause * 1000))))
             break;
         ++round;
         for (int i = 0; i < loop.steps.size() && !run->stop; ++i) {
             const LoopStep &step = loop.steps[i];
+            if (step.type == "end_if")
+                continue;
+            if (step.type == "else") {  // the steps of the If are done
+                i = blocks[i].next;
+                continue;
+            }
             update(*run, {{"round", round}, {"step", i + 1}, {"doing", step.describe()}});
             QString why;
             Result r = runStep(*run, step, &why);
@@ -148,9 +155,16 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                     break;
                 r = runStep(*run, step, &why);
             }
+            if (r == Result::Ok && step.type == "if")
+                update(*run, {{"condition", true}});
             if (r == Result::Ok || run->stop)
                 continue;
             const auto d = m_manager->get(run->serial);
+            if (step.type == "if" && d && d->online()) {
+                update(*run, {{"condition", false}});
+                i = blocks[i].next - 1;
+                continue;
+            }
             if (!d || !d->online()) {
                 r = Result::PhoneGone;
                 why = "the phone is not connected";
@@ -221,7 +235,13 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &step, QString *
         return Result::Ok;
     }
 
-    // wait_page, wait_text
+    const QString check = step.type == "if" ? step.check : step.type == "wait_page" ? "page" : "text";
+    return waitFor(run, check, step.text, step.seconds, error);
+}
+
+LoopRunner::Result LoopRunner::waitFor(Run &run, const QString &check, const QString &text, double seconds,
+                                       QString *error)
+{
     QElapsedTimer t;
     t.start();
     QString last;
@@ -229,21 +249,22 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &step, QString *
         const auto d = m_manager->get(run.serial);
         if (!d || !d->online())
             return Result::PhoneGone;
-        if (step.type == "wait_page") {
-            if (d->page.known && d->page.url.contains(step.text, Qt::CaseInsensitive))
+        if (check != "text") {
+            const Page &p = d->page;
+            if (p.known && (check == "site" ? LoopStep::isSite(p.url, text) : p.url.contains(text, Qt::CaseInsensitive)))
                 return Result::Ok;
-            last = !d->page.known ? "Chromium is not connected" : "the address is still " + d->page.url.left(200);
+            last = !p.known ? "Chromium is not connected" : "the address is still " + p.url.left(200);
         } else {
             int status = 0;
-            const QJsonObject r = m_manager->touch(run.serial, "find", {{"text", step.text}}, "loop", &status);
+            const QJsonObject r = m_manager->touch(run.serial, "find", {{"text", text}}, "loop", &status);
             const QJsonArray found = r.value("elements").toArray();
             // Things like closed menus are in the page too, but not shown.
             if (!found.isEmpty() && found.first().toObject().value("state").toString() != "hidden")
                 return Result::Ok;
             last = found.isEmpty() ? r.value("error").toString() : QString("it is on the page, but hidden");
         }
-    } while (sleep(run, step.type == "wait_page" ? 100 : kPollMs) && t.elapsed() < step.seconds * 1000);
-    *error = QString("gave up after %1 s, %2").arg(step.seconds).arg(last);
+    } while (sleep(run, check == "text" ? kPollMs : 100) && t.elapsed() < seconds * 1000);
+    *error = QString("gave up after %1 s, %2").arg(seconds).arg(last);
     return Result::Failed;
 }
 

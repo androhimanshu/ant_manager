@@ -41,6 +41,8 @@ private:
     void execute(const std::shared_ptr<Run> &run);
     Result runStep(Run &run, const LoopStep &step, QString *error);
     Result touch(Run &run, const QString &command, const QHash<QString, QString> &params, QString *error);
+    // Waits until text is the site, in the address or on the page: see LoopStep::check.
+    Result waitFor(Run &run, const QString &check, const QString &text, double seconds, QString *error);
     Result open(Run &run, const LoopStep &step, QString *error);
     bool sleep(const Run &run, qint64 ms) const;  // false if stopped
     void update(const Run &run, const QJsonObject &changes);

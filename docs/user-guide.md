@@ -206,12 +206,39 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Wait | Waits a fixed time |
 | Wait for a page | Waits until the address contains a text |
 | Wait for text | Waits until a text is on the page, on or off screen |
+| If / else | Runs different steps depending on the page. See below. |
 
 **PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
 
 After a tap that loads something, add a **Wait for** step. The next step then starts as soon as the page is ready. Choose a text that isn't on the page before.
 
 **If it fails** decides what happens when a step doesn't work: stop the loop, try twice more, or skip the step. The loop always stops if the phone is disconnected. The reason is shown in the window and in the log.
+
+### If / else
+
+**ADD STEP → If / else** adds three rows: **If**, **Else** and **End if**. For example, to go back whenever a tap leads to example.com:
+
+```text
+2.  Tap "Next"
+3.  If the site is "example.com"
+4.        Press Back
+5.  Else
+6.  End if
+```
+
+To put a step in a part, select the **If** or **Else** row, or a step in it, and press **ADD STEP**. A part without steps does nothing. An If can contain another If.
+
+| If | True when |
+|---|---|
+| The site is | The page belongs to the site, including parts such as `m.example.com`. `notexample.com` doesn't count. |
+| The address has | The text is anywhere in the address |
+| The page shows the text | The text is on the page, on or off screen |
+
+A new page takes a moment to open, so the If waits for its condition for up to **Wait up to**, 5 seconds by default. As soon as it is true, the steps under If run. If it isn't true by then, the steps under Else run. The whole time passes before every Else, so shorten it if that is too slow.
+
+A condition that is already true on the old page counts immediately. **TEST THIS STEP** on an If shows the answer for the page that is open now. Removing one of the three rows removes all three, but keeps the steps in between.
+
+### Running
 
 **STOP** lets the current step finish first. Each phone runs one loop at a time, and different phones can run loops at once. Closing the app stops all loops. Changing a loop doesn't affect one that is running.
 

@@ -156,6 +156,8 @@ QWidget *LoopsDialog::buildSteps()
     auto *menu = new QMenu(add);
     for (const auto &t : kTypeNames)
         menu->addAction(t.name, this, [this, type = QString(t.type)] { addStep(type); });
+    menu->addSeparator();
+    menu->addAction("If / else", this, [this] { addStep("if"); });
     add->setMenu(menu);
     m_up = button("UP", "Move the step up");
     m_down = button("DOWN", "Move the step down");
@@ -183,6 +185,10 @@ QWidget *LoopsDialog::buildStepForm()
     m_type = new QComboBox;
     for (const auto &t : kTypeNames)
         m_type->addItem(t.name, t.type);
+    m_check = new QComboBox;
+    m_check->addItem("The site is", "site");
+    m_check->addItem("The address has", "page");
+    m_check->addItem("The page shows the text", "text");
     m_text = new QLineEdit;
     m_index = new QSpinBox;
     m_index->setRange(1, 1000);
@@ -208,6 +214,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_onFail->addItem("Try twice more, then stop", "retry");
     m_onFail->addItem("Skip the step", "skip");
     m_form->addRow("Do", m_type);
+    m_form->addRow("If", m_check);
     m_form->addRow("Text", m_text);
     m_form->addRow("Match", m_index);
     m_form->addRow("X", m_x);
@@ -229,7 +236,7 @@ QWidget *LoopsDialog::buildStepForm()
     for (QSpinBox *s : {m_index, m_x, m_y, m_count})
         connect(s, &QSpinBox::valueChanged, this, &LoopsDialog::readStep);
     connect(m_seconds, &QDoubleSpinBox::valueChanged, this, &LoopsDialog::readStep);
-    for (QComboBox *c : {m_direction, m_key, m_onFail})
+    for (QComboBox *c : {m_check, m_direction, m_key, m_onFail})
         connect(c, &QComboBox::currentIndexChanged, this, &LoopsDialog::readStep);
 
     m_pick = button("PICK FROM SCREEN", "Choose from what the phone shows now");
@@ -242,6 +249,11 @@ QWidget *LoopsDialog::buildStepForm()
         Loop one;
         one.name = "test of step " + QString::number(row + 1);
         one.steps = {m_loop.steps[row]};
+        if (one.steps[0].type == "if") {
+            LoopStep end;
+            end.type = "end_if";
+            one.steps << end;
+        }
         run(one);
     });
     lay->addSpacing(6);
@@ -403,10 +415,11 @@ void LoopsDialog::refreshStepList()
     const QSignalBlocker b(m_steps);
     const int row = m_steps->currentRow();
     m_steps->clear();
+    const QList<Loop::Block> blocks = m_loop.blocks();
     for (int i = 0; i < m_loop.steps.size(); ++i) {
         const LoopStep &s = m_loop.steps[i];
-        auto *item = new QListWidgetItem(QString("%1.  %2").arg(i + 1).arg(s.describe(true)), m_steps);
-        const QString problem = s.problem();
+        auto *item = new QListWidgetItem(QString("%1.  %2%3").arg(i + 1).arg(QString(blocks[i].depth * 6, ' '), s.describe(true)), m_steps);
+        const QString problem = s.problem().isEmpty() ? blocks[i].problem : s.problem();
         if (!problem.isEmpty()) {
             item->setForeground(QColor(Amber));
             item->setToolTip(problem.toHtmlEscaped());
@@ -434,6 +447,14 @@ void LoopsDialog::addStep(const QString &type)
         s.seconds = 2;
     const int row = m_steps->currentRow() < 0 ? int(m_loop.steps.size()) : m_steps->currentRow() + 1;
     m_loop.steps.insert(row, s);
+    if (type == "if") {
+        m_loop.steps[row].seconds = 5;
+        for (const char *part : {"end_if", "else"}) {
+            LoopStep p;
+            p.type = part;
+            m_loop.steps.insert(row + 1, p);
+        }
+    }
     refreshStepList();
     selectStep(row);
     setDirty(true);
@@ -457,7 +478,12 @@ void LoopsDialog::removeStep()
     const int row = m_steps->currentRow();
     if (row < 0)
         return;
-    m_loop.steps.removeAt(row);
+    // An If goes together with its Else and End if. The steps in it stay.
+    QList<int> rows = m_loop.blocks()[row].parts;
+    if (rows.size() < 2)
+        rows = {row};
+    for (int i = int(rows.size()) - 1; i >= 0; --i)
+        m_loop.steps.removeAt(rows[i]);
     refreshStepList();
     selectStep(qMin(row, int(m_loop.steps.size()) - 1));
     setDirty(true);
@@ -470,6 +496,7 @@ void LoopsDialog::showStep()
     const LoopStep s = any ? m_loop.steps[row] : LoopStep{};
     m_loading = true;
     m_type->setCurrentIndex(m_type->findData(s.type));
+    m_check->setCurrentIndex(m_check->findData(s.check));
     m_text->setText(s.text);
     m_index->setValue(s.index);
     m_x->setValue(s.x);
@@ -482,8 +509,10 @@ void LoopsDialog::showStep()
     m_loading = false;
 
     const QString t = any ? s.type : QString();
-    const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text";
-    m_form->setRowVisible(m_type, any);
+    const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
+                      || t == "if";
+    m_form->setRowVisible(m_type, any && !s.isBlock());
+    m_form->setRowVisible(m_check, t == "if");
     m_form->setRowVisible(m_text, text);
     m_form->setRowVisible(m_index, t == "tap");
     m_form->setRowVisible(m_x, t == "tap_at");
@@ -491,14 +520,16 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_direction, t == "swipe");
     m_form->setRowVisible(m_count, t == "swipe");
     m_form->setRowVisible(m_key, t == "key");
-    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t.startsWith("wait_"));
-    m_form->setRowVisible(m_onFail, any && t != "wait");
+    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t == "if" || t.startsWith("wait_"));
+    m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait");
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
-        l->setText(t == "wait" ? "Time" : "Give up after");
+        l->setText(t == "wait" ? "Time" : t == "if" ? "Wait up to" : "Give up after");
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)))
-        l->setText(t == "open" ? "Address" : t == "wait_page" ? "Address has" : "Text");
+        l->setText(t == "open" ? "Address" : t == "wait_page" ? "Address has"
+                   : t == "if" && s.check == "site" ? "Site" : "Text");
     m_pick->setVisible(t == "tap" || t == "tap_at");
-    m_test->setVisible(any);
+    m_test->setVisible(any && t != "else" && t != "end_if");
+    m_remove->setToolTip(s.isBlock() ? "Remove the If, Else and End if, but keep the steps in between" : "Remove the step");
     m_up->setEnabled(any && row > 0);
     m_down->setEnabled(any && row < m_loop.steps.size() - 1);
     m_remove->setEnabled(any);
@@ -510,7 +541,11 @@ void LoopsDialog::readStep()
     if (m_loading || row < 0 || row >= m_loop.steps.size())
         return;
     LoopStep &s = m_loop.steps[row];
-    s.type = m_type->currentData().toString();
+    if (!s.isBlock())
+        s.type = m_type->currentData().toString();
+    s.check = m_check->currentData().toString();
+    if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)); l && s.type == "if")
+        l->setText(s.check == "site" ? "Site" : "Text");
     s.text = m_text->text();
     s.index = m_index->value();
     s.x = m_x->value();
@@ -667,6 +702,8 @@ void LoopsDialog::updateRun()
                    .arg(s.value("step").toInt()).arg(s.value("steps").toInt()).arg(s.value("doing").toString());
     } else if (!s.value("loop").isNull()) {
         text = s.value("loop").toString() + ": " + s.value("doing").toString();
+        if (s.value("condition").isBool())
+            text += s.value("condition").toBool() ? "\nLast If: yes" : "\nLast If: no";
     }
     m_progress->setText(text);
     m_progress->setStyleSheet("color: " + (s.value("error").isString() ? Amber : Legend) + ";");

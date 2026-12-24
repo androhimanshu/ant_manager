@@ -74,7 +74,7 @@ private:
     QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;
-    QComboBox *m_type, *m_direction, *m_key, *m_onFail, *m_phone;
+    QComboBox *m_type, *m_check, *m_direction, *m_key, *m_onFail, *m_phone;
     QFormLayout *m_form;
     QLabel *m_message, *m_progress;
     QPushButton *m_save, *m_pick, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete;

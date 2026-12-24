@@ -105,6 +105,8 @@ Closing the app waits for a running command, which can take up to 65 seconds if 
 
 `Loop` is a list of steps with its JSON form and checks. `LoopStore` keeps loops as files. `LoopRunner` runs each on its own thread and uses the same `DeviceManager` methods as the rest of the app. The phone's lock is held for one step at a time, so other commands can run between steps.
 
+**If / else:** steps are a flat list, in which `if`, `else` and `end_if` mark the blocks. `Loop::blocks` matches them, finds mistakes and tells the runner where to continue.
+
 **Opening an address** first loads `about:blank`. Otherwise the next step could find what it looks for on the old page, such as the result of the previous round. The page counts as loaded when `PageWatcher` reports a title for it.
 
 **Reusing one tab:** Chromium reuses the tab it opened for the same application id, but forgets the id once text is typed in the tab. The runner therefore remembers the tab's number from `PageWatcher` and names it when opening the next page. Chromium also checks the address, so it never overwrites another tab.
