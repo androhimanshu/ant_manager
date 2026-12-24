@@ -6,6 +6,7 @@
 #include "../LoopRunner.h"
 #include "../Sound.h"
 #include "LoopsDialog.h"
+#include "IpHistoryDialog.h"
 #include "NetworkView.h"
 #include "RunLoopDialog.h"
 #include "SettingsDialog.h"
@@ -76,6 +77,10 @@ MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *ru
     });
     connect(m_manager, &DeviceManager::logMessage, this, &MainWindow::log);
     connect(m_manager, &DeviceManager::actionFinished, this, &MainWindow::onAction);
+    connect(m_manager, &DeviceManager::ipRecorded, this, [this] {
+        if (m_ipHistory)
+            m_ipHistory->reload();
+    });
     connect(m_manager, &DeviceManager::batchFinished, this, &MainWindow::onBatch);
     connect(m_manager, &DeviceManager::touchFinished, this, &MainWindow::onTouch);
     connect(m_runner, &LoopRunner::finished, this, [this](const QString &, bool ok) { beep(ok ? Sound::LoopOk : Sound::LoopFailed); });
@@ -141,10 +146,21 @@ void MainWindow::build()
     connect(api, &QPushButton::clicked, this, &MainWindow::showApiHelp);
     auto *settings = new QPushButton("SETTINGS");
     connect(settings, &QPushButton::clicked, this, &MainWindow::openSettings);
+    auto *ips = new QPushButton("IP HISTORY");
+    ips->setToolTip("The public addresses each phone has had");
+    connect(ips, &QPushButton::clicked, this, [this] {
+        if (!m_ipHistory) {
+            m_ipHistory = new IpHistoryDialog(this);
+            m_ipHistory->setAttribute(Qt::WA_DeleteOnClose);
+        }
+        m_ipHistory->show();
+        m_ipHistory->raise();
+        m_ipHistory->activateWindow();
+    });
     auto *loops = new QPushButton("LOOPS");
     loops->setToolTip("Lists of steps that run on a phone again and again");
     connect(loops, &QPushButton::clicked, this, [this] { openLoops({}); });
-    for (QPushButton *b : {m_copy, m_serverBtn, api, loops, settings}) {
+    for (QPushButton *b : {m_copy, m_serverBtn, api, ips, loops, settings}) {
         b->setObjectName("quiet");
         b->setCursor(Qt::PointingHandCursor);
         hdr->addWidget(b);

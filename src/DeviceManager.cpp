@@ -1,5 +1,7 @@
 #include "DeviceManager.h"
 
+#include "IpHistory.h"
+
 #include "Adb.h"
 
 #include <QCoreApplication>
@@ -282,6 +284,13 @@ QString DeviceManager::checkPublicIp(const QString &serial, int waitSeconds)
             it->publicIp = ip;
             it->ipError = ip.isEmpty() ? err : QString();
         }
+    }
+    if (!ip.isEmpty() && !title.isEmpty()) {
+        QString error;
+        if (IpHistory::add(serial, title, ip, &error))
+            emit ipRecorded();
+        else if (!error.isEmpty() && ip != old)
+            emit logMessage("fault", QString("%1: public IP not recorded, %2").arg(title, error));
     }
     if (!ip.isEmpty() && ip != old) {
         emit logMessage("info", old.isEmpty()

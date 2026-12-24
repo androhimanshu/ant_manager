@@ -107,6 +107,10 @@ QFrame#card { background: @cabin; border: 1px solid @bezel; border-radius: 4px; 
 QProgressBar { background: @bezel; border: none; border-radius: 3px; }
 QProgressBar::chunk { background: @green; border-radius: 3px; }
 QProgressBar[failed="true"]::chunk { background: @amber; }
+QTableWidget { background: @display; alternate-background-color: @display; border: 1px solid @bezel; border-radius: 4px;
+    outline: none; }
+QTableWidget::item { padding: 5px; }
+QTableWidget::item:selected { background: #1B2C35; color: @legend; }
 QHeaderView::section { background: @face; color: @legendDim; border: none; padding: 5px; font-size: 11px; }
 QSplitter::handle { background: transparent; }
 QDialog, QMessageBox { background: @panel; }

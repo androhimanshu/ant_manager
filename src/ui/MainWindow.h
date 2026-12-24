@@ -12,6 +12,7 @@
 
 class ApiServer;
 class DeviceManager;
+class IpHistoryDialog;
 class LoopRunner;
 class LoopsDialog;
 class NetworkView;
@@ -58,6 +59,7 @@ private:
     ApiServer *m_server;
     LoopRunner *m_runner;
     QPointer<LoopsDialog> m_loops;
+    QPointer<IpHistoryDialog> m_ipHistory;
     int m_requests = 0;
 
     QTimer *m_timer;

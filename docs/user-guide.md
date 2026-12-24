@@ -156,6 +156,14 @@ It is checked when a phone is found, after airplane mode turns off (retrying for
 
 **Getting a new IP:** cycle a phone that uses mobile data. The mobile operator chooses the address, so a new one is likely but not guaranteed. If you often get the same one, try a longer cycle wait. A phone on Wi-Fi shares the router's address, which cycling the phone does not change.
 
+### IP history
+
+The app records every public IP a phone gets, with the time and the phone. This also works [without a window](#run-without-a-window), but only while the app runs. An address is recorded when it is found, and only if it differs from the last one recorded for that phone. Only IPv4 addresses are looked up.
+
+**IP HISTORY** at the top of the dashboard lists them, newest first. Choose a phone to see only its addresses. **DELETE HISTORY** deletes those of all phones.
+
+The history is in `~/.local/share/ant_manager/ip-history.csv`, which **OPEN FILE** opens in your spreadsheet app. Only your user account can read it. It isn't available through the API.
+
 ## Open page
 
 The line under a phone's name is the address of the page open in Chromium. It changes as soon as the page or tab does. Hover over it for the title and the full address. It needs the custom Chromium build.
@@ -497,6 +505,7 @@ To remove Ant Manager, delete this folder and:
 | Item | Location |
 |---|---|
 | Settings | `~/.config/ant_manager/` |
+| IP history | `~/.local/share/ant_manager/` |
 | Menu entry | `~/.local/share/applications/ant-manager.desktop` |
 | Generated sounds | `~/.cache/ant_manager/` |
 | Background service, if you made one | Run `systemctl --user disable --now ant-manager`, then delete the service file |
