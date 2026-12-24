@@ -19,6 +19,7 @@ enum Event { ActionOk, ActionFailed, LoopOk, LoopFailed, PhoneFound, PhoneLost }
 struct EventInfo {
     Event event;
     const char *id, *name, *standard;
+    int priority;
 };
 const QList<EventInfo> &events();
 
@@ -28,9 +29,16 @@ void configure(const QHash<QString, QString> &sounds, int volume);
 QString name(const QString &sound);     // for people
 QString problem(const QString &sound);  // empty if it can be played
 
-// These don't wait. A volume of -1 is the one from the settings.
+// One sound plays at a time. A sound of a higher priority cuts off the one that
+// is playing; others are skipped.
+constexpr int kStepPriority = 3;  // of a sound step in a loop
+quint64 claim(int priority);      // 0 = something as important is playing
+bool holds(quint64 claim);        // false once a more important sound took over
+void release(quint64 claim);
+
+// These don't wait, and are for the main thread.
 void play(Event event);
-void play(const QString &sound, int volume = -1);
+void preview(const QString &sound, int volume);  // cuts off any other sound
 
 // The command that plays the sound, for waiting until it ends.
 bool command(const QString &sound, int volume, QString *program, QStringList *args, QString *error);

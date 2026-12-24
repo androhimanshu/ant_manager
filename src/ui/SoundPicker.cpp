@@ -40,7 +40,7 @@ SoundPicker::SoundPicker(bool withNone, QWidget *parent) : QWidget(parent)
     lay->addWidget(m_play);
     m_value = m_sounds->itemData(0).toString();
 
-    connect(m_play, &QPushButton::clicked, this, [this] { Sound::play(m_value, m_volume); });
+    connect(m_play, &QPushButton::clicked, this, [this] { Sound::preview(m_value, m_volume); });
     connect(m_sounds, &QComboBox::activated, this, [this] {
         const QString v = m_sounds->currentData().toString();
         if (v == kChoose)

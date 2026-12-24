@@ -209,7 +209,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Wait for a page | Waits until the address contains a text |
 | Wait for text | Waits until a text is on the page, on or off screen |
 | Run a command | Runs a command on this computer. See [below](#commands). |
-| Play a sound | Plays a [sound](#sounds) on this computer, one or more times, and waits until it ends. It plays even when **Beep** is off. |
+| Play a sound | Plays a [sound](#sounds) on this computer, one or more times, and waits until it ends or a [more important sound](#sounds) replaces it. It plays even when **Beep** is off. |
 | If / else | Runs different steps depending on the page. See below. |
 
 **PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
@@ -356,6 +356,18 @@ Choose the sounds in **SETTINGS**. **PLAY** lets you hear each one before you sa
 | Phone disconnected | None |
 
 The other built-in sounds are Ping, Double beep and Low buzz. **Choose a file…** uses your own sound, such as a WAV, OGG or FLAC file. Keep the file where it is: if it is missing, the standard sound plays instead. Whether MP3 works depends on your player, and `aplay` plays only WAV and ignores the volume.
+
+Only one sound plays at a time. If several happen together, the most important one wins:
+
+1. Loop failed
+2. Airplane mode failed
+3. Phone disconnected
+4. Loop finished
+5. A **Play a sound** step
+6. Airplane mode changed
+7. Phone connected
+
+It cuts off a less important sound that is already playing. Sounds that are less or equally important are skipped, not played later. A sound for an event is cut off after a minute, so that a long file doesn't hold back the others.
 
 An action on all phones plays one sound at the end. It plays the failure sound if any phone failed. A loop you stop yourself makes no sound. If no sound player is installed, the app falls back to the terminal bell.
 

@@ -1,7 +1,9 @@
 #include "Sound.h"
 
+#include <QCoreApplication>
 #include <QDataStream>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QMutex>
@@ -9,6 +11,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QTimer>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -128,6 +131,46 @@ QMutex settingsLock;  // loops play sounds on their own threads
 QHash<QString, QString> chosen;
 int chosenVolume = 100;
 
+QMutex claimLock;
+quint64 currentClaim = 0, lastClaim = 0;
+int currentPriority = 0;
+
+constexpr int kGatherMs = 80;       // sounds this close together count as simultaneous
+constexpr int kMaxPlayMs = 60'000;  // so that a long file or a stuck player doesn't block others
+
+void start(quint64 claim, const QString &sound, int volume)
+{
+    QString program, error;
+    QStringList args;
+    if (!Sound::command(sound, volume, &program, &args, &error)) {
+        std::fputs("\a", stdout);
+        std::fflush(stdout);
+        Sound::release(claim);
+        return;
+    }
+    auto *p = new QProcess(qApp);
+    p->setStandardOutputFile(QProcess::nullDevice());
+    p->setStandardErrorFile(QProcess::nullDevice());
+    auto end = [p, claim] {
+        Sound::release(claim);
+        p->deleteLater();
+    };
+    QObject::connect(p, &QProcess::finished, p, end);
+    QObject::connect(p, &QProcess::errorOccurred, p, [end](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            end();
+    });
+    auto *watch = new QTimer(p);
+    QObject::connect(watch, &QTimer::timeout, p, [p, claim, age = QElapsedTimer()]() mutable {
+        if (!age.isValid())
+            age.start();
+        if (!Sound::holds(claim) || age.elapsed() > kMaxPlayMs)
+            p->kill();
+    });
+    watch->start(20);
+    p->start(program, args);
+}
+
 } // namespace
 
 namespace Sound {
@@ -144,12 +187,12 @@ const QList<BuiltIn> &builtIns()
 const QList<EventInfo> &events()
 {
     static const QList<EventInfo> list = {
-        {ActionOk, "action_ok", "Airplane mode changed", "rise"},
-        {ActionFailed, "action_failed", "Airplane mode failed", "alert"},
-        {LoopOk, "loop_ok", "Loop finished", "chime"},
-        {LoopFailed, "loop_failed", "Loop failed", "alarm"},
-        {PhoneFound, "phone_found", "Phone connected", "none"},
-        {PhoneLost, "phone_lost", "Phone disconnected", "none"},
+        {ActionOk, "action_ok", "Airplane mode changed", "rise", 2},
+        {ActionFailed, "action_failed", "Airplane mode failed", "alert", 6},
+        {LoopOk, "loop_ok", "Loop finished", "chime", 4},
+        {LoopFailed, "loop_failed", "Loop failed", "alarm", 7},
+        {PhoneFound, "phone_found", "Phone connected", "none", 1},
+        {PhoneLost, "phone_lost", "Phone disconnected", "none", 5},
     };
     return list;
 }
@@ -206,23 +249,37 @@ bool command(const QString &sound, int volume, QString *program, QStringList *ar
     return true;
 }
 
-void play(const QString &sound, int volume)
+quint64 claim(int priority)
 {
-    if (sound == "none")
-        return;
-    QString program, error;
-    QStringList args;
-    if (command(sound, volume, &program, &args, &error)) {
-        QProcess p;
-        p.setProgram(program);
-        p.setArguments(args);
-        p.setStandardOutputFile(QProcess::nullDevice());
-        p.setStandardErrorFile(QProcess::nullDevice());
-        p.startDetached();
-        return;
+    QMutexLocker l(&claimLock);
+    if (currentClaim && priority <= currentPriority)
+        return 0;
+    currentPriority = priority;
+    return currentClaim = ++lastClaim;
+}
+
+bool holds(quint64 claim)
+{
+    QMutexLocker l(&claimLock);
+    return claim == currentClaim;
+}
+
+void release(quint64 claim)
+{
+    QMutexLocker l(&claimLock);
+    if (claim == currentClaim)
+        currentClaim = 0;
+}
+
+void preview(const QString &sound, int volume)
+{
+    quint64 id;
+    {
+        QMutexLocker l(&claimLock);
+        currentPriority = 0;
+        id = currentClaim = ++lastClaim;
     }
-    std::fputs("\a", stdout);
-    std::fflush(stdout);
+    start(id, sound, volume);
 }
 
 void play(Event event)
@@ -236,7 +293,15 @@ void play(Event event)
             sound = chosen.value(e.id, e.standard);
         }
         // A file may have been deleted since it was chosen.
-        play(problem(sound).isEmpty() ? sound : QString(e.standard));
+        if (!problem(sound).isEmpty())
+            sound = e.standard;
+        if (sound == "none")
+            return;  // and don't silence others
+        if (const quint64 id = claim(e.priority))
+            QTimer::singleShot(kGatherMs, qApp, [id, sound] {
+                if (holds(id))
+                    start(id, sound, -1);
+            });
     }
 }
 

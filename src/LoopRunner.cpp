@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QMutexLocker>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QProcessEnvironment>
 #include <QDir>
 #include <QThread>
@@ -420,7 +421,12 @@ LoopRunner::Result LoopRunner::sound(Run &run, const LoopStep &step, QString *er
     QStringList args;
     if (!Sound::command(step.text, -1, &program, &args, error))
         return Result::Failed;
-    for (int i = 0; i < step.count && !run.stop; ++i) {
+    // While something more important plays, or a sound of another loop, this one is skipped.
+    const quint64 claim = Sound::claim(Sound::kStepPriority);
+    if (!claim)
+        return Result::Ok;
+    const auto done = qScopeGuard([claim] { Sound::release(claim); });
+    for (int i = 0; i < step.count && !run.stop && Sound::holds(claim); ++i) {
         QProcess p;
         p.setProcessChannelMode(QProcess::MergedChannels);
         p.start(program, args);
@@ -428,12 +434,12 @@ LoopRunner::Result LoopRunner::sound(Run &run, const LoopStep &step, QString *er
             *error = "could not start the sound player: " + p.errorString();
             return Result::Failed;
         }
-        while (!p.waitForFinished(50) && p.state() != QProcess::NotRunning) {
-            if (!run.stop)
+        while (!p.waitForFinished(20) && p.state() != QProcess::NotRunning) {
+            if (!run.stop && Sound::holds(claim))
                 continue;
             p.kill();
             p.waitForFinished(2000);
-            return Result::Failed;
+            return run.stop ? Result::Failed : Result::Ok;
         }
         if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
             *error = "the sound could not be played: "
