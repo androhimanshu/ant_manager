@@ -140,6 +140,11 @@ void DeviceManager::refresh()
     auto release = qScopeGuard([this] { m_refreshing.storeRelease(0); });
 
     QString error;
+    if (IpHistory::removeExpired(&error))
+        emit ipHistoryChanged();
+    else if (!error.isEmpty())
+        emit logMessage("fault", "Old public IPs could not be deleted: " + error);
+    error.clear();
     const QList<Adb::Entry> found = Adb::listDevices(&error);
     if (!error.isEmpty()) {
         emit logMessage("fault", error);
@@ -288,7 +293,7 @@ QString DeviceManager::checkPublicIp(const QString &serial, int waitSeconds)
     if (!ip.isEmpty() && !title.isEmpty()) {
         QString error;
         if (IpHistory::add(serial, title, ip, &error))
-            emit ipRecorded();
+            emit ipHistoryChanged();
         else if (!error.isEmpty() && ip != old)
             emit logMessage("fault", QString("%1: public IP not recorded, %2").arg(title, error));
     }

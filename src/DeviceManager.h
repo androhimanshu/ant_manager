@@ -70,7 +70,7 @@ signals:
     void devicesChanged(const DeviceList &devices);
     void logMessage(const QString &level, const QString &message); // ok/info/fault/api
     void actionFinished(const QJsonObject &result);  // includes "beep"
-    void ipRecorded();                               // the IP history has a new entry
+    void ipHistoryChanged();                         // an entry was added, or its time was up
     void batchFinished(const QJsonObject &result);
     void pageChanged(const QString &serial, const Page &page);
     void touchFinished(const QJsonObject &result);   // taps, swipes and typing only

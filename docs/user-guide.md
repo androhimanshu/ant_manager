@@ -160,7 +160,9 @@ It is checked when a phone is found, after airplane mode turns off (retrying for
 
 The app records every public IP a phone gets, with the time and the phone. This also works [without a window](#run-without-a-window), but only while the app runs. An address is recorded when it is found, and only if it differs from the last one recorded for that phone. Only IPv4 addresses are looked up.
 
-**IP HISTORY** at the top of the dashboard lists them, newest first. Choose a phone to see only its addresses. **DELETE HISTORY** deletes those of all phones.
+Each entry is deleted 36 hours after it was recorded, whatever happens to the others. If the phone still has that address, it is recorded again at the next check, with a new 36 hours. Entries that run out while the app is closed are deleted when it starts.
+
+**IP HISTORY** at the top of the dashboard lists them, newest first, with the time each has left. Choose a phone to see only its addresses. **DELETE HISTORY** deletes those of all phones.
 
 The history is in `~/.local/share/ant_manager/ip-history.csv`, which **OPEN FILE** opens in your spreadsheet app. Only your user account can read it. It isn't available through the API.
 

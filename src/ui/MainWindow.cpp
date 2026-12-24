@@ -77,7 +77,7 @@ MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *ru
     });
     connect(m_manager, &DeviceManager::logMessage, this, &MainWindow::log);
     connect(m_manager, &DeviceManager::actionFinished, this, &MainWindow::onAction);
-    connect(m_manager, &DeviceManager::ipRecorded, this, [this] {
+    connect(m_manager, &DeviceManager::ipHistoryChanged, this, [this] {
         if (m_ipHistory)
             m_ipHistory->reload();
     });

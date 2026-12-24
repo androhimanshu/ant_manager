@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QMutex>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QStringList>
 
@@ -13,11 +14,21 @@ namespace {
 QMutex lock;
 bool loaded = false;
 QHash<QString, QString> last;  // serial -> address
+QDateTime nextCheck;           // when the next entry expires, invalid = none does
+bool failed = false;           // to delete entries, and that was reported
+
+const char kHeadings[] = "Time,Phone,Serial number,Public IP\n";
 
 QString field(QString s)
 {
     s.replace('\n', ' ').replace('\r', ' ').replace('"', "\"\"");
     return '"' + s + '"';
+}
+
+QByteArray line(const IpHistory::Entry &e)
+{
+    return QStringList{e.time.toString("yyyy-MM-dd HH:mm:ss"), field(e.phone), field(e.serial), field(e.ip)}
+               .join(',').toUtf8() + '\n';
 }
 
 QStringList split(const QString &line)
@@ -55,6 +66,49 @@ QList<IpHistory::Entry> read()
     return list;
 }
 
+// Deletes what has expired, and finds out when to look again.
+bool prune(QString *error)
+{
+    const QList<IpHistory::Entry> all = read();
+    QList<IpHistory::Entry> kept;
+    last.clear();
+    nextCheck = {};
+    for (const IpHistory::Entry &e : all) {
+        if (e.secondsLeft() <= 0)
+            continue;
+        kept.append(e);
+        last[e.serial] = e.ip;
+        const QDateTime end = e.time.addSecs(IpHistory::kKeepSeconds);
+        if (!nextCheck.isValid() || end < nextCheck)
+            nextCheck = end;
+    }
+    loaded = true;
+    if (kept.size() == all.size())
+        return false;
+    QSaveFile f(IpHistory::path());
+    bool ok = f.open(QIODevice::WriteOnly);
+    if (ok) {
+        f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+        f.write(kHeadings);
+        for (const IpHistory::Entry &e : kept)
+            f.write(line(e));
+        ok = f.commit();
+    }
+    if (!ok) {
+        if (!failed)
+            *error = f.errorString();
+        nextCheck = QDateTime::currentDateTime().addSecs(60);  // try again
+    }
+    failed = !ok;
+    return ok;
+}
+
+bool pruneIfDue(QString *error)
+{
+    const bool due = !loaded || (nextCheck.isValid() && nextCheck <= QDateTime::currentDateTime());
+    return due && prune(error);
+}
+
 } // namespace
 
 QString IpHistory::path()
@@ -66,11 +120,10 @@ bool IpHistory::add(const QString &serial, const QString &phone, const QString &
 {
     QMutexLocker l(&lock);
     error->clear();
-    if (!loaded) {
-        for (const Entry &e : read())
-            last[e.serial] = e.ip;
-        loaded = true;
-    }
+    QString pruneError;
+    pruneIfDue(&pruneError);
+    if (!pruneError.isEmpty())
+        failed = false;  // so that removeExpired() reports it
     if (last.value(serial) == ip)
         return false;
     QDir().mkpath(QFileInfo(path()).absolutePath());
@@ -82,24 +135,35 @@ bool IpHistory::add(const QString &serial, const QString &phone, const QString &
     QByteArray text;
     if (f.size() == 0) {
         f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-        text = "Time,Phone,Serial number,Public IP\n";
+        text = kHeadings;
     } else if (f.seek(f.size() - 1) && f.read(1) != "\n") {
         text = "\n";  // the file was edited by hand
     }
-    text += QStringList{QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"), field(phone), field(serial),
-                        field(ip)}.join(',').toUtf8() + '\n';
+    const Entry e{QDateTime::currentDateTime(), phone, serial, ip};
+    text += line(e);
     if (f.write(text) != text.size() || !f.flush()) {
         *error = f.errorString();
         return false;
     }
     last[serial] = ip;
+    if (!nextCheck.isValid())
+        nextCheck = e.time.addSecs(kKeepSeconds);
     return true;
 }
 
 QList<IpHistory::Entry> IpHistory::entries()
 {
     QMutexLocker l(&lock);
-    return read();
+    QList<Entry> list = read();
+    list.removeIf([](const Entry &e) { return e.secondsLeft() <= 0; });
+    return list;
+}
+
+bool IpHistory::removeExpired(QString *error)
+{
+    QMutexLocker l(&lock);
+    error->clear();
+    return pruneIfDue(error);
 }
 
 bool IpHistory::clear(QString *error)
@@ -111,6 +175,7 @@ bool IpHistory::clear(QString *error)
         return false;
     }
     last.clear();
+    nextCheck = {};
     loaded = true;
     return true;
 }

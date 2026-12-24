@@ -12,10 +12,11 @@
 #include <QSet>
 #include <QSignalBlocker>
 #include <QTableWidget>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
-static constexpr int kMaxRows = 5000;  // the file keeps them all
+static constexpr int kMaxRows = 5000;  // the file has them all
 
 IpHistoryDialog::IpHistoryDialog(QWidget *parent) : QDialog(parent)
 {
@@ -35,15 +36,15 @@ IpHistoryDialog::IpHistoryDialog(QWidget *parent) : QDialog(parent)
     top->addWidget(m_count);
     lay->addLayout(top);
 
-    m_table = new QTableWidget(0, 4);
-    m_table->setHorizontalHeaderLabels({"Time", "Phone", "Serial number", "Public IP"});
+    m_table = new QTableWidget(0, 5);
+    m_table->setHorizontalHeaderLabels({"Time", "Phone", "Serial number", "Public IP", "Deleted in"});
     m_table->verticalHeader()->hide();
     m_table->setShowGrid(false);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    m_table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
     lay->addWidget(m_table);
 
     auto *row = new QHBoxLayout;
@@ -60,6 +61,9 @@ IpHistoryDialog::IpHistoryDialog(QWidget *parent) : QDialog(parent)
     row->addStretch();
     lay->addLayout(row);
     reload();
+    auto *timer = new QTimer(this);  // for the time that is left
+    connect(timer, &QTimer::timeout, this, &IpHistoryDialog::reload);
+    timer->start(30'000);
 }
 
 void IpHistoryDialog::reload()
@@ -92,8 +96,11 @@ void IpHistoryDialog::reload()
     m_table->setRowCount(int(shown.size()));
     for (int i = 0; i < shown.size(); ++i) {
         const IpHistory::Entry &e = shown[i];
-        const QString cells[] = {e.time.toString("yyyy-MM-dd HH:mm:ss"), e.phone, e.serial, e.ip};
-        for (int c = 0; c < 4; ++c)
+        const qint64 minutes = qMax<qint64>(1, (e.secondsLeft() + 59) / 60);
+        const QString cells[] = {e.time.toString("yyyy-MM-dd HH:mm:ss"), e.phone, e.serial, e.ip,
+                                 minutes < 60 ? QString("%1 min").arg(minutes)
+                                              : QString("%1 h %2 min").arg(minutes / 60).arg(minutes % 60)};
+        for (int c = 0; c < 5; ++c)
             m_table->setItem(i, c, new QTableWidgetItem(cells[c]));
     }
     m_count->setText(total > shown.size() ? QString("Newest %1 of %2").arg(shown.size()).arg(total)
