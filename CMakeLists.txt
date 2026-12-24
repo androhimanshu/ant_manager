@@ -32,6 +32,7 @@ add_executable(ant-manager
   src/ui/TouchDialog.h src/ui/TouchDialog.cpp
   src/ui/LoopsDialog.h src/ui/LoopsDialog.cpp
   src/ui/RunLoopDialog.h src/ui/RunLoopDialog.cpp
+  src/ui/SoundPicker.h src/ui/SoundPicker.cpp
   src/ui/StepDelegate.h src/ui/StepDelegate.cpp
   src/ui/MainWindow.h src/ui/MainWindow.cpp
   resources/resources.qrc

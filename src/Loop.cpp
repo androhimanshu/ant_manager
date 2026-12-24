@@ -1,5 +1,7 @@
 #include "Loop.h"
 
+#include "Sound.h"
+
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -11,7 +13,7 @@
 #include <QUrl>
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
-                                      "command", "if", "else", "end_if"};
+                                      "command", "sound", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
                                        "front", "failed", "round", "time", "command"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
@@ -97,6 +99,8 @@ QString LoopStep::describe(bool showTyped) const
         return showTyped ? "Type " + q : QString("Type %1 character%2").arg(text.size()).arg(text.size() == 1 ? "" : "s");
     if (type == "command")
         return showTyped ? "Run " + q : QString("Run a command on this computer");
+    if (type == "sound")
+        return "Play " + Sound::name(text) + (count > 1 ? QString(" %1 times").arg(count) : QString());
     if (type == "key")
         return key == "enter" ? "Press Enter" : "Press Back";
     if (type == "wait")
@@ -175,6 +179,13 @@ QString LoopStep::problem() const
         return "coordinates can't be negative";
     if (type == "swipe" && direction != "up" && direction != "down")
         return "the direction must be up or down";
+    if (type == "sound") {
+        const QString p = Sound::problem(text);
+        if (!p.isEmpty() || text == "none")
+            return p.isEmpty() ? QString("choose a sound") : p;
+        if (count < 1 || count > 100)
+            return "the number of times must be 1 to 100";
+    }
     if (type == "swipe" && (count < 1 || count > 100))
         return "the number of swipes must be 1 to 100";
     if (type == "key" && key != "back" && key != "enter")
@@ -188,7 +199,7 @@ QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
     if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || (type == "if" && checkHasText()) || type == "command")
+        || (type == "if" && checkHasText()) || type == "command" || type == "sound")
         o["text"] = text;
     if (type == "if")
         o["check"] = check;
@@ -202,6 +213,8 @@ QJsonObject LoopStep::toJson() const
         o["direction"] = direction;
         o["count"] = count;
     }
+    if (type == "sound")
+        o["count"] = count;
     if (type == "key")
         o["key"] = key;
     if (type == "wait" || type == "open" || (type == "if" && checkWaits()) || type == "command"

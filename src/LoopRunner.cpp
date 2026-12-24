@@ -1,6 +1,7 @@
 #include "LoopRunner.h"
 
 #include "DeviceManager.h"
+#include "Sound.h"
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -271,6 +272,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &step, QString *
         return m_manager->pressKey(run.serial, step.key, error) ? Result::Ok : Result::Failed;
     if (step.type == "command")
         return command(run, step, error);
+    if (step.type == "sound")
+        return sound(run, step, error);
     if (step.type == "wait") {
         sleep(run, qint64(step.seconds * 1000));
         return Result::Ok;
@@ -409,6 +412,36 @@ LoopRunner::Result LoopRunner::command(Run &run, const LoopStep &step, QString *
              : p.exitStatus() != QProcess::NormalExit ? QString("the command was ended by a signal")
                                                       : QString("exit code %1%2").arg(p.exitCode()).arg(last.isEmpty() ? QString() : ", " + last);
     return Result::Failed;
+}
+
+LoopRunner::Result LoopRunner::sound(Run &run, const LoopStep &step, QString *error)
+{
+    QString program;
+    QStringList args;
+    if (!Sound::command(step.text, -1, &program, &args, error))
+        return Result::Failed;
+    for (int i = 0; i < step.count && !run.stop; ++i) {
+        QProcess p;
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        p.start(program, args);
+        if (!p.waitForStarted(5000)) {
+            *error = "could not start the sound player: " + p.errorString();
+            return Result::Failed;
+        }
+        while (!p.waitForFinished(50) && p.state() != QProcess::NotRunning) {
+            if (!run.stop)
+                continue;
+            p.kill();
+            p.waitForFinished(2000);
+            return Result::Failed;
+        }
+        if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+            *error = "the sound could not be played: "
+                     + QString::fromUtf8(p.readAll()).trimmed().section('\n', -1).left(200);
+            return Result::Failed;
+        }
+    }
+    return Result::Ok;
 }
 
 // Empties the tab first. Otherwise the next steps could find what they look for

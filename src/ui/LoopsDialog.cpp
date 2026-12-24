@@ -2,6 +2,7 @@
 
 #include "../DeviceManager.h"
 #include "../LoopRunner.h"
+#include "SoundPicker.h"
 #include "StepDelegate.h"
 #include "Theme.h"
 #include "Widgets.h"
@@ -36,6 +37,7 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"type", "Type"},                  {"key", "Press a key"},
     {"wait", "Wait"},                  {"wait_page", "Wait for a page"},
     {"wait_text", "Wait for text"},   {"command", "Run a command"},
+    {"sound", "Play a sound"},
 };
 
 static QPushButton *button(const QString &text, const QString &tip)
@@ -253,6 +255,8 @@ QWidget *LoopsDialog::buildStepForm()
     m_form->addRow("Do", m_type);
     m_form->addRow("If", m_check);
     m_form->addRow("Text", m_text);
+    m_sound = new SoundPicker(false);
+    m_form->addRow("Sound", m_sound);
     m_form->addRow("Match", m_index);
     m_form->addRow("X", m_x);
     m_form->addRow("Y", m_y);
@@ -271,6 +275,7 @@ QWidget *LoopsDialog::buildStepForm()
             showStep();
         });
     connect(m_text, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
+    connect(m_sound, &SoundPicker::changed, this, &LoopsDialog::readStep);
     for (QSpinBox *s : {m_index, m_x, m_y, m_count})
         connect(s, &QSpinBox::valueChanged, this, &LoopsDialog::readStep);
     connect(m_seconds, &QDoubleSpinBox::valueChanged, this, &LoopsDialog::readStep);
@@ -520,6 +525,8 @@ void LoopsDialog::addStep(const QString &kind)
         s.seconds = 2;
     if (type == "command")
         s.seconds = 30;
+    if (type == "sound")
+        s.text = "chime";
     const int row = m_steps->currentRow() < 0 ? int(m_loop.steps.size()) : m_steps->currentRow() + 1;
     m_loop.steps.insert(row, s);
     if (type == "if") {
@@ -574,7 +581,8 @@ void LoopsDialog::showStep()
     m_loading = true;
     m_type->setCurrentIndex(m_type->findData(s.type));
     m_check->setCurrentIndex(m_check->findData(s.check));
-    m_text->setText(s.text);
+    m_text->setText(s.type == "sound" ? QString() : s.text);
+    m_sound->setValue(s.type == "sound" ? s.text : QString("chime"));
     m_index->setValue(s.index);
     m_x->setValue(s.x);
     m_y->setValue(s.y);
@@ -595,7 +603,8 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_x, t == "tap_at");
     m_form->setRowVisible(m_y, t == "tap_at");
     m_form->setRowVisible(m_direction, t == "swipe");
-    m_form->setRowVisible(m_count, t == "swipe");
+    m_form->setRowVisible(m_sound, t == "sound");
+    m_form->setRowVisible(m_count, t == "swipe" || t == "sound");
     m_form->setRowVisible(m_key, t == "key");
     m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || (t == "if" && s.checkWaits()) || t == "command" || t.startsWith("wait_"));
     m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait");
@@ -651,7 +660,7 @@ void LoopsDialog::readStep()
         s.type = m_type->currentData().toString();
     s.check = m_check->currentData().toString();
     labelText(s);
-    s.text = m_text->text();
+    s.text = s.type == "sound" ? m_sound->value() : m_text->text();
     s.index = m_index->value();
     s.x = m_x->value();
     s.y = m_y->value();

@@ -1,10 +1,18 @@
 #include "SettingsDialog.h"
 
+#include "../Sound.h"
+#include "SoundPicker.h"
+#include "Theme.h"
+#include "Widgets.h"
+
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
+#include <QSlider>
 #include <QSpinBox>
 
 SettingsDialog::SettingsDialog(const Config &cfg, QWidget *parent) : QDialog(parent)
@@ -29,7 +37,7 @@ SettingsDialog::SettingsDialog(const Config &cfg, QWidget *parent) : QDialog(par
     m_poll->setRange(1, 120);
     m_poll->setSuffix(" s");
     m_poll->setValue(cfg.pollInterval);
-    m_sound = new QCheckBox("Beep when an action finishes");
+    m_sound = new QCheckBox("Play sounds");
     m_sound->setChecked(cfg.sound);
     m_auto = new QCheckBox("Start the API server on launch");
     m_auto->setChecked(cfg.autostartServer);
@@ -39,8 +47,35 @@ SettingsDialog::SettingsDialog(const Config &cfg, QWidget *parent) : QDialog(par
     f->addRow("API key", m_key);
     f->addRow("Cycle wait", m_delay);
     f->addRow("Check phones every", m_poll);
-    f->addRow("", m_sound);
     f->addRow("", m_auto);
+
+    f->addRow(makeLegend("Sounds", 10, Theme::LegendDim));
+    f->addRow("", m_sound);
+    auto *volume = new QWidget;
+    auto *row = new QHBoxLayout(volume);
+    row->setContentsMargins(0, 0, 0, 0);
+    m_volume = new QSlider(Qt::Horizontal);
+    m_volume->setRange(0, 100);
+    m_volume->setPageStep(10);
+    m_volume->setValue(cfg.soundVolume);
+    auto *percent = new QLabel(QString("%1%").arg(cfg.soundVolume));
+    percent->setFixedWidth(40);
+    percent->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    row->addWidget(m_volume);
+    row->addWidget(percent);
+    f->addRow("Volume", volume);
+    for (const Sound::EventInfo &e : Sound::events()) {
+        auto *p = new SoundPicker(true);
+        p->setValue(cfg.sounds.value(e.id, e.standard));
+        p->setVolume(cfg.soundVolume);
+        m_sounds.insert(e.id, p);
+        f->addRow(e.name, p);
+    }
+    connect(m_volume, &QSlider::valueChanged, this, [this, percent](int v) {
+        percent->setText(QString("%1%").arg(v));
+        for (SoundPicker *p : std::as_const(m_sounds))
+            p->setVolume(v);
+    });
     auto *bb = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     connect(bb, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -55,5 +90,10 @@ void SettingsDialog::apply(Config &cfg) const
     cfg.cycleDelay = m_delay->value();
     cfg.pollInterval = m_poll->value();
     cfg.sound = m_sound->isChecked();
+    cfg.soundVolume = m_volume->value();
+    cfg.sounds.clear();
+    for (const Sound::EventInfo &e : Sound::events())
+        if (m_sounds[e.id]->value() != e.standard)
+            cfg.sounds.insert(e.id, m_sounds[e.id]->value());
     cfg.autostartServer = m_auto->isChecked();
 }

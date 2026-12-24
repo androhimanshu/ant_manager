@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QString>
 
 // Settings in ~/.config/ant_manager/config.json
@@ -10,6 +11,8 @@ struct Config {
     double cycleDelay = 3.0;
     int pollInterval = 4;
     bool sound = true;
+    int soundVolume = 100;           // 0-100
+    QHash<QString, QString> sounds;  // Sound::EventInfo::id -> sound, only if changed
     bool autostartServer = true;
 
     static QString path();

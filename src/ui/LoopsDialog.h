@@ -19,6 +19,7 @@ class QProgressBar;
 class QPushButton;
 class QSpinBox;
 class QTimer;
+class SoundPicker;
 
 // Creates, changes, tests and runs loops. Not modal.
 class LoopsDialog : public QDialog
@@ -83,6 +84,7 @@ private:
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;
     QComboBox *m_type, *m_check, *m_direction, *m_key, *m_onFail, *m_phone;
+    SoundPicker *m_sound;
     QFormLayout *m_form;
     QLabel *m_message, *m_state, *m_doing, *m_info, *m_empty;
     QProgressBar *m_progress;

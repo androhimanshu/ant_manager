@@ -54,6 +54,7 @@ static QIcon appIcon()
 MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *runner, QWidget *parent)
     : QMainWindow(parent), m_cfg(Config::load()), m_manager(manager), m_server(server), m_runner(runner)
 {
+    Sound::configure(m_cfg.sounds, m_cfg.soundVolume);
     setWindowTitle("Ant Manager");
     setWindowIcon(appIcon());
     resize(1320, 840);
@@ -64,7 +65,10 @@ MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *ru
     m_renderTimer = new QTimer(this);
     m_renderTimer->setSingleShot(true);
     m_renderTimer->setInterval(40);
-    connect(m_renderTimer, &QTimer::timeout, this, [this] { render(m_latest); });
+    connect(m_renderTimer, &QTimer::timeout, this, [this] {
+        render(m_latest);
+        m_scanned = true;
+    });
     connect(m_manager, &DeviceManager::devicesChanged, this, [this](const DeviceList &devices) {
         m_latest = devices;
         if (!m_renderTimer->isActive())
@@ -74,7 +78,7 @@ MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *ru
     connect(m_manager, &DeviceManager::actionFinished, this, &MainWindow::onAction);
     connect(m_manager, &DeviceManager::batchFinished, this, &MainWindow::onBatch);
     connect(m_manager, &DeviceManager::touchFinished, this, &MainWindow::onTouch);
-    connect(m_runner, &LoopRunner::finished, this, [this](const QString &, bool ok) { beep(ok); });
+    connect(m_runner, &LoopRunner::finished, this, [this](const QString &, bool ok) { beep(ok ? Sound::LoopOk : Sound::LoopFailed); });
     connect(m_server, &ApiServer::requestHandled, this,
             [this](const QString &client, const QString &method, const QString &path, int code) {
                 ++m_requests;
@@ -205,7 +209,7 @@ void MainWindow::build()
         m_cfg.sound = on;
         m_cfg.save();
         if (on)
-            Sound::success();
+            Sound::play(Sound::ActionOk);
     });
     ml->addWidget(m_soundBox);
     outer->addWidget(master);
@@ -273,6 +277,16 @@ void MainWindow::render(const DeviceList &devices)
         loops += d.loop.running;
     }
     m_stopLoops->setEnabled(loops > 0);
+    QSet<QString> now;
+    for (const Device &d : devices)
+        if (d.online())
+            now.insert(d.serial);
+    // The phones found when the app starts make no sound.
+    if (m_scanned && !(now - m_online).isEmpty())
+        beep(Sound::PhoneFound);
+    if (m_scanned && !(m_online - now).isEmpty())
+        beep(Sound::PhoneLost);
+    m_online = now;
     if (devices.isEmpty())
         m_summary->setText("Waiting for phones.");
     else
@@ -303,7 +317,7 @@ void MainWindow::onAction(const QJsonObject &r)
         log("fault", QString("%1: %2 failed. %3").arg(name, r.value("action").toString(), r.value("error").toString()));
     }
     if (r.value("beep").toBool())
-        beep(ok);
+        beep(ok ? Sound::ActionOk : Sound::ActionFailed);
 }
 
 void MainWindow::onBatch(const QJsonObject &r)
@@ -314,7 +328,7 @@ void MainWindow::onBatch(const QJsonObject &r)
             QString("All phones, %1: %2 of %3 succeeded").arg(action).arg(r.value("succeeded").toInt()).arg(r.value("total").toInt()));
     else
         log("fault", QString("All phones, %1: no phones are online").arg(action));
-    beep(r.value("ok").toBool());
+    beep(r.value("ok").toBool() ? Sound::ActionOk : Sound::ActionFailed);
 }
 
 void MainWindow::onTouch(const QJsonObject &r)
@@ -368,7 +382,7 @@ bool MainWindow::startLoop(const QString &name, const QStringList &serials, int 
         log("fault", QString("%1: loop \"%2\" not started: %3").arg(d ? d->title() : serial, name, error));
     }
     if (!ok)
-        beep(false);
+        beep(Sound::LoopFailed);
     return ok;
 }
 
@@ -398,10 +412,10 @@ void MainWindow::openTouch(const QString &serial)
     dlg->activateWindow();
 }
 
-void MainWindow::beep(bool ok)
+void MainWindow::beep(Sound::Event event)
 {
     if (m_cfg.sound)
-        ok ? Sound::success() : Sound::failure();
+        Sound::play(event);
 }
 
 // ------------------------------------------------------------------ server
@@ -493,6 +507,7 @@ void MainWindow::openSettings()
     const int oldPort = m_cfg.port;
     dlg.apply(m_cfg);
     m_cfg.save();
+    Sound::configure(m_cfg.sounds, m_cfg.soundVolume);
     m_manager->setCycleDelay(m_cfg.cycleDelay);
     m_timer->setInterval(m_cfg.pollInterval * 1000);
     m_soundBox->setChecked(m_cfg.sound);

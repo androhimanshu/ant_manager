@@ -2,11 +2,13 @@
 
 #include "../Config.h"
 #include "../Device.h"
+#include "../Sound.h"
 
 #include <QJsonObject>
 #include <QHash>
 #include <QMainWindow>
 #include <QPointer>
+#include <QSet>
 
 class ApiServer;
 class DeviceManager;
@@ -36,7 +38,7 @@ private:
     void log(const QString &level, const QString &message);
     void onAction(const QJsonObject &r);
     void onBatch(const QJsonObject &r);
-    void beep(bool ok);
+    void beep(Sound::Event event);
     void startServer();
     void stopServer();
     void updateServerUi();
@@ -61,6 +63,8 @@ private:
     QTimer *m_timer;
     QTimer *m_renderTimer;     // merges bursts of changes into one redraw
     DeviceList m_latest;
+    QSet<QString> m_online;    // at the last redraw
+    bool m_scanned = false;
     QLabel *m_summary, *m_serverLine, *m_requestLine, *m_empty;
     QPushButton *m_copy, *m_serverBtn, *m_stopLoops;
     QString m_lastLoop;

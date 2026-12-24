@@ -11,7 +11,7 @@ Ant Manager is a Linux desktop app that turns **airplane mode** on and off on ma
 - **Live page address:** shows which page is open in the custom Chromium build on each phone, and streams every change to other programs.
 - **Touch control:** lists what is on the screen of the custom Chromium build, and taps, swipes and types there.
 - **Loops:** saved lists of steps, such as open, tap, type and wait, that run on a phone again and again.
-- **Beeps:** a rising two-tone beep for success, a low buzz for failure.
+- **Sounds:** different ones for success and failure, which you can change or replace with your own files.
 
 ## Quick start
 

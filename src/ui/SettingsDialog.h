@@ -7,7 +7,10 @@
 class QCheckBox;
 class QDoubleSpinBox;
 class QLineEdit;
+class QLabel;
+class QSlider;
 class QSpinBox;
+class SoundPicker;
 
 class SettingsDialog : public QDialog
 {
@@ -21,4 +24,6 @@ private:
     QSpinBox *m_port, *m_poll;
     QDoubleSpinBox *m_delay;
     QCheckBox *m_sound, *m_auto;
+    QSlider *m_volume;
+    QHash<QString, SoundPicker *> m_sounds;  // by event id
 };

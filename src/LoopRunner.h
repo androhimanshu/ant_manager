@@ -51,6 +51,7 @@ private:
     // Answers an if: Ok = yes, Failed = no.
     Result condition(Run &run, const LoopStep &step, QString *error);
     Result command(Run &run, const LoopStep &step, QString *error);
+    Result sound(Run &run, const LoopStep &step, QString *error);
     Result open(Run &run, const LoopStep &step, QString *error);
     bool sleep(const Run &run, qint64 ms) const;  // false if stopped
     void update(const Run &run, const QJsonObject &changes);

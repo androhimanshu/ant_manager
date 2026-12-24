@@ -1,0 +1,50 @@
+{
+    "name": "Example 9 - Play sounds",
+    "rounds": 3,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "tap",
+            "text": "Close offer",
+            "on_fail": "skip"
+        },
+        {
+            "type": "tap",
+            "text": "Run check"
+        },
+        {
+            "type": "wait_text",
+            "text": "Result:",
+            "seconds": 10
+        },
+        {
+            "type": "if",
+            "check": "text",
+            "text": "Result: passed",
+            "seconds": 0
+        },
+        {
+            "type": "sound",
+            "text": "ping",
+            "count": 1,
+            "on_fail": "skip"
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "sound",
+            "text": "double",
+            "count": 2,
+            "on_fail": "skip"
+        },
+        {
+            "type": "end_if"
+        }
+    ]
+}

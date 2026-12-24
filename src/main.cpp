@@ -31,6 +31,7 @@ static int runHeadless(QCoreApplication &app, Config cfg)
     PageWatcher watcher(&manager);
     LoopRunner runner(&manager);
     ApiServer server(&manager, &runner);
+    Sound::configure(cfg.sounds, cfg.soundVolume);
 
     QObject::connect(&manager, &DeviceManager::logMessage, &app, [](const QString &l, const QString &m) { out(l, m); });
     QObject::connect(&manager, &DeviceManager::actionFinished, &app, [cfg](const QJsonObject &r) {
@@ -41,7 +42,7 @@ static int runHeadless(QCoreApplication &app, Config cfg)
                      r.value("airplane").isNull() ? "unknown" : r.value("airplane").toBool() ? "on" : "off",
                      r.value("error").toString()));
         if (cfg.sound && r.value("beep").toBool())
-            ok ? Sound::success() : Sound::failure();
+            Sound::play(ok ? Sound::ActionOk : Sound::ActionFailed);
     });
     QObject::connect(&manager, &DeviceManager::touchFinished, &app, [](const QJsonObject &r) {
         out(r.value("ok").toBool() ? "ok" : "fault",
@@ -50,7 +51,11 @@ static int runHeadless(QCoreApplication &app, Config cfg)
     });
     QObject::connect(&manager, &DeviceManager::batchFinished, &app, [cfg](const QJsonObject &r) {
         if (cfg.sound)
-            r.value("ok").toBool() ? Sound::success() : Sound::failure();
+            Sound::play(r.value("ok").toBool() ? Sound::ActionOk : Sound::ActionFailed);
+    });
+    QObject::connect(&runner, &LoopRunner::finished, &app, [cfg](const QString &, bool ok) {
+        if (cfg.sound)
+            Sound::play(ok ? Sound::LoopOk : Sound::LoopFailed);
     });
     QObject::connect(&server, &ApiServer::requestHandled, &app,
                      [](const QString &c, const QString &m, const QString &p, int code) {

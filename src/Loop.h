@@ -8,18 +8,18 @@
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, if, else, end_if
+    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, if, else, end_if
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command
     static const QStringList kChecks;
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
-    QString text;             // address, name, typed text, or what to wait for
+    QString text;             // address, name, typed text, what to wait for, or a sound
     int index = 1;            // tap: which of several matches
     int x = 0, y = 0;         // tap_at
     QString direction = "up"; // swipe
-    int count = 1;            // swipe
+    int count = 1;            // swipe, sound
     QString key = "back";     // key: back or enter
     double seconds = 20;      // wait: how long. open, wait_page, wait_text, command, if: time limit
     QString check = "site";   // if: what to check, one of kChecks

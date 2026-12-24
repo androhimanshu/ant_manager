@@ -66,6 +66,9 @@ QComboBox:focus { border: 2px solid @cyan; }
 QComboBox::drop-down { border: none; width: 24px; }
 QComboBox::down-arrow { image: url(:/images/down.png); width: 10px; height: 6px; }
 QSpinBox, QDoubleSpinBox { padding-right: 24px; }
+QSlider::groove:horizontal { height: 4px; background: @face; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: @cyan; border-radius: 2px; }
+QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: @cyan; }
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { subcontrol-origin: border; width: 22px;
     background: transparent; border: none; }
 QAbstractSpinBox::up-button { subcontrol-position: top right; }

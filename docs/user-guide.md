@@ -209,6 +209,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Wait for a page | Waits until the address contains a text |
 | Wait for text | Waits until a text is on the page, on or off screen |
 | Run a command | Runs a command on this computer. See [below](#commands). |
+| Play a sound | Plays a [sound](#sounds) on this computer, one or more times, and waits until it ends. It plays even when **Beep** is off. |
 | If / else | Runs different steps depending on the page. See below. |
 
 **PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
@@ -308,6 +309,7 @@ mkdir -p ~/.config/ant_manager/loops && cp -n examples/loops/*.json ~/.config/an
 | Example 6 | Press Back on every site that isn't in a list |
 | Example 7 | Run a command that notes each round in `/tmp/ant-example.txt` |
 | Example 8 | Use a failed step, text that disappears, every second round and a command as conditions |
+| Example 9 | Play one sound when the check succeeds and another when it doesn't |
 
 The page behaves at random, so the rounds take different paths.
 
@@ -342,12 +344,20 @@ If Chromium doesn't report the number of its tab, a loop that types leaves about
 
 ## Sounds
 
-| Sound | Meaning |
-|---|---|
-| Two rising tones | The action succeeded |
-| Two low tones | The action failed |
+Choose the sounds in **SETTINGS**. **PLAY** lets you hear each one before you save.
 
-An action on all phones plays one sound at the end. It plays the failure sound if any phone failed. If no sound player is installed, the app falls back to the terminal bell.
+| Event | Standard sound |
+|---|---|
+| Action succeeded | Rise: two rising tones |
+| Action failed | Alert: quick falling tones |
+| Loop finished | Chime: four rising tones |
+| Loop failed | Alarm: about a second of fast high and low tones |
+| Phone connected | None |
+| Phone disconnected | None |
+
+The other built-in sounds are Ping, Double beep and Low buzz. **Choose a file…** uses your own sound, such as a WAV, OGG or FLAC file. Keep the file where it is: if it is missing, the standard sound plays instead. Whether MP3 works depends on your player, and `aplay` plays only WAV and ignores the volume.
+
+An action on all phones plays one sound at the end. It plays the failure sound if any phone failed. A loop you stop yourself makes no sound. If no sound player is installed, the app falls back to the terminal bell.
 
 ## Settings
 
@@ -358,7 +368,9 @@ An action on all phones plays one sound at the end. It plays the failure sound i
 | API key | `api_key` | empty | Empty means no key is needed |
 | Cycle wait | `cycle_delay` | `3` | Seconds, 0–120 |
 | Check phones every | `poll_interval` | `4` | Seconds, 1–120. Raise it if you have hundreds of phones. |
-| Beep when an action finishes | `sound` | `true` | Same as the Beep switch |
+| Play sounds | `sound` | `true` | Same as the Beep switch |
+| Volume | `sound_volume` | `100` | 0–100, for all sounds of this app |
+| The six events | `sounds` | empty | Only those you changed. See [Sounds](#sounds). |
 | Start the API server on launch | `autostart_server` | `true` | Applies to the dashboard only |
 
 Changes apply when you press Save. If the address, port or key changed, a running server restarts.
@@ -373,7 +385,9 @@ Settings are stored in `~/.config/ant_manager/config.json`:
     "host": "0.0.0.0",
     "poll_interval": 4,
     "port": 8765,
-    "sound": true
+    "sound": true,
+    "sound_volume": 100,
+    "sounds": {}
 }
 ```
 
@@ -472,7 +486,7 @@ To remove Ant Manager, delete this folder and:
 |---|---|
 | Settings | `~/.config/ant_manager/` |
 | Menu entry | `~/.local/share/applications/ant-manager.desktop` |
-| Generated sounds | `/tmp/ant_manager_<your user id>/` |
+| Generated sounds | `~/.cache/ant_manager/` |
 | Background service, if you made one | Run `systemctl --user disable --now ant-manager`, then delete the service file |
 
 Nothing is installed on the phones.
