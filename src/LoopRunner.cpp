@@ -18,6 +18,7 @@ struct LoopRunner::Run {
     Loop loop;
     std::atomic<bool> stop{false};
     int round = 0;
+    bool lastFailed = false;  // the last step of this round, not counting ifs, was skipped
     int tab = -1;  // the tab that the loop opened, if Chromium reports it
 };
 
@@ -167,6 +168,7 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
         if (round > 0 && !sleep(*run, qMax<qint64>(kMinPauseMs, qint64(loop.pause * 1000))))
             break;
         run->round = ++round;
+        run->lastFailed = false;
         results.fill(QString());
         for (int i = 0; i < loop.steps.size() && !run->stop; ++i) {
             const LoopStep &step = loop.steps[i];
@@ -189,6 +191,8 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
             results[i] = r == Result::Ok ? (step.type == "if" ? "yes" : "done") : run->stop ? "stopped" : "failed";
             if (r == Result::Ok && step.type == "if")
                 update(*run, {{"condition", true}});
+            else if (r == Result::Ok)
+                run->lastFailed = false;
             if (r == Result::Ok || run->stop)
                 continue;
             const auto d = m_manager->get(run->serial);
@@ -210,6 +214,7 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                 break;
             }
             results[i] = "skipped";
+            run->lastFailed = true;
             update(*run, {{"skipped", ++skipped}});
             emit m_manager->logMessage("info", QString("%1: skipped %2").arg(run->serial, where));
         }
@@ -271,8 +276,23 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &step, QString *
         return Result::Ok;
     }
 
-    const QString check = step.type == "if" ? step.check : step.type == "wait_page" ? "page" : "text";
-    return waitFor(run, check, step.text, step.seconds, error);
+    if (step.type == "if")
+        return condition(run, step, error);
+    return waitFor(run, step.type == "wait_page" ? "page" : "text", step.text, step.seconds, error);
+}
+
+LoopRunner::Result LoopRunner::condition(Run &run, const LoopStep &step, QString *error)
+{
+    auto answer = [](bool yes) { return yes ? Result::Ok : Result::Failed; };
+    if (step.check == "failed")
+        return answer(run.lastFailed);
+    if (step.check == "round")
+        return answer(LoopStep::isRound(run.round, step.text));
+    if (step.check == "time")
+        return answer(LoopStep::isTime(QTime::currentTime(), step.text));
+    if (step.check == "command")
+        return command(run, step, error);
+    return waitFor(run, step.check, step.text, step.seconds, error);
 }
 
 LoopRunner::Result LoopRunner::waitFor(Run &run, const QString &check, const QString &text, double seconds,
@@ -285,11 +305,14 @@ LoopRunner::Result LoopRunner::waitFor(Run &run, const QString &check, const QSt
         const auto d = m_manager->get(run.serial);
         if (!d || !d->online())
             return Result::PhoneGone;
-        if (check != "text") {
+        if (!check.endsWith("text")) {
             const Page &p = d->page;
             // A blank page or a local file is not another site.
             if (p.known && (check == "site"       ? LoopStep::isSite(p.url, text)
                             : check == "not_site" ? LoopStep::isWebsite(p.url) && !LoopStep::isSite(p.url, text)
+                            : check == "not_page" ? !p.url.isEmpty() && !p.url.contains(text, Qt::CaseInsensitive)
+                            : check == "title"    ? p.title.contains(text, Qt::CaseInsensitive)
+                            : check == "front"    ? p.foreground
                                                   : p.url.contains(text, Qt::CaseInsensitive)))
                 return Result::Ok;
             last = !p.known ? "Chromium is not connected" : "the address is still " + p.url.left(200);
@@ -298,11 +321,14 @@ LoopRunner::Result LoopRunner::waitFor(Run &run, const QString &check, const QSt
             const QJsonObject r = m_manager->touch(run.serial, "find", {{"text", text}}, "loop", &status);
             const QJsonArray found = r.value("elements").toArray();
             // Things like closed menus are in the page too, but not shown.
-            if (!found.isEmpty() && found.first().toObject().value("state").toString() != "hidden")
+            const bool shown = !found.isEmpty() && found.first().toObject().value("state").toString() != "hidden";
+            // Other errors, such as Chromium being closed, say nothing about the text.
+            const bool absent = !shown && (!found.isEmpty() || r.value("error").toString().endsWith("was not found"));
+            if (check == "text" ? shown : absent)
                 return Result::Ok;
             last = found.isEmpty() ? r.value("error").toString() : QString("it is on the page, but hidden");
         }
-    } while (sleep(run, check == "text" ? kPollMs : 100) && t.elapsed() < seconds * 1000);
+    } while (sleep(run, check.endsWith("text") ? kPollMs : 100) && t.elapsed() < seconds * 1000);
     *error = QString("gave up after %1 s, %2").arg(seconds).arg(last);
     return Result::Failed;
 }
@@ -371,7 +397,8 @@ LoopRunner::Result LoopRunner::command(Run &run, const LoopStep &step, QString *
     if (run.stop)
         return Result::Failed;
     const bool ok = !late && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
-    emit m_manager->logMessage(ok ? "ok" : "fault", QString("%1: command %2 after %3 s%4")
+    const bool asked = step.type == "if";  // then failing is an answer
+    emit m_manager->logMessage(ok ? "ok" : asked ? "info" : "fault", QString("%1: command %2 after %3 s%4")
                                                         .arg(d ? d->title() : run.serial, ok ? "finished" : "failed")
                                                         .arg(t.elapsed() / 1000.0, 0, 'f', 1)
                                                         .arg(brief.isEmpty() ? QString() : ": " + brief));

@@ -235,10 +235,19 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 |---|---|
 | The site is | The page belongs to the site, including parts such as `m.example.com`. `notexample.com` doesn't count. Only the name matters: `example.com` and `example.com/anything` are the same, on the page and in this field. For several sites, separate them with commas. |
 | The site is not in the list | A website is open that is none of the listed sites. Blank pages and files on the phone don't count. |
-| The address has | The text is anywhere in the address |
-| The page shows the text | The text is on the page, on or off screen |
+| The address has, or doesn't have | The text is, or isn't, anywhere in the address |
+| The title has | The text is in the title of the page |
+| The page shows | The text is on the page, on or off screen |
+| The page doesn't show | The text isn't on the page, or is gone, such as "Loading" |
+| Chromium is in front | Chromium is what the phone shows |
+| The step before failed | The last step failed, and is set to **Skip the step** |
+| The round is | It is one of the rounds, such as `1`, `4-6` or `every 10`. Separate several with commas. |
+| The time is | This computer's clock is in the range, such as `09:00-17:30` or `22:00-06:00`. The end isn't included. |
+| A command succeeds | A [command](#commands) ends with exit code 0 |
 
-A new page takes a moment to open, so the If waits for its condition for up to **Wait up to**, 5 seconds by default. As soon as it is true, the steps under If run. If it isn't true by then, the steps under Else run. The whole time passes before every Else, so shorten it if that is too slow.
+To need two conditions at once, put an If inside another If.
+
+A new page takes a moment to open, so the If waits for its condition for up to **Wait up to**, 5 seconds by default. As soon as it is true, the steps under If run. If it isn't true by then, the steps under Else run. The whole time passes before every Else, so shorten it if that is too slow. The step before, the round and the time are answered at once, and a command when it ends.
 
 **ADD STEP → If the site is not in a list** adds an If that is set up for leaving unexpected sites:
 
@@ -298,6 +307,7 @@ mkdir -p ~/.config/ant_manager/loops && cp -n examples/loops/*.json ~/.config/an
 | Example 5 | Load a long list, then scroll through it |
 | Example 6 | Press Back on every site that isn't in a list |
 | Example 7 | Run a command that notes each round in `/tmp/ant-example.txt` |
+| Example 8 | Use a failed step, text that disappears, every second round and a command as conditions |
 
 The page behaves at random, so the rounds take different paths.
 

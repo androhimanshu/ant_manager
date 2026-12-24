@@ -209,10 +209,23 @@ QWidget *LoopsDialog::buildStepForm()
     for (const auto &t : kTypeNames)
         m_type->addItem(t.name, t.type);
     m_check = new QComboBox;
-    m_check->addItem("The site is", "site");
-    m_check->addItem("The site is not in the list", "not_site");
-    m_check->addItem("The address has", "page");
-    m_check->addItem("The page shows the text", "text");
+    const std::pair<const char *, const char *> checks[] = {
+        {"The site is", "site"},
+        {"The site is not in the list", "not_site"},
+        {"The address has", "page"},
+        {"The address doesn't have", "not_page"},
+        {"The title has", "title"},
+        {"The page shows", "text"},
+        {"The page doesn't show", "not_text"},
+        {"Chromium is in front", "front"},
+        {"The step before failed", "failed"},
+        {"The round is", "round"},
+        {"The time is", "time"},
+        {"A command succeeds", "command"},
+    };
+    for (const auto &[name, check] : checks)
+        m_check->addItem(name, check);
+    m_check->setMaxVisibleItems(int(std::size(checks)));
     m_text = new QLineEdit;
     m_index = new QSpinBox;
     m_index->setRange(1, 1000);
@@ -250,17 +263,18 @@ QWidget *LoopsDialog::buildStepForm()
     m_form->addRow("If it fails", m_onFail);
     lay->addLayout(m_form);
 
-    connect(m_type, &QComboBox::currentIndexChanged, this, [this] {
-        if (m_loading)
-            return;
-        readStep();
-        showStep();
-    });
+    for (QComboBox *c : {m_type, m_check})  // they decide which fields there are
+        connect(c, &QComboBox::currentIndexChanged, this, [this] {
+            if (m_loading)
+                return;
+            readStep();
+            showStep();
+        });
     connect(m_text, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
     for (QSpinBox *s : {m_index, m_x, m_y, m_count})
         connect(s, &QSpinBox::valueChanged, this, &LoopsDialog::readStep);
     connect(m_seconds, &QDoubleSpinBox::valueChanged, this, &LoopsDialog::readStep);
-    for (QComboBox *c : {m_check, m_direction, m_key, m_onFail})
+    for (QComboBox *c : {m_direction, m_key, m_onFail})
         connect(c, &QComboBox::currentIndexChanged, this, &LoopsDialog::readStep);
 
     m_pick = button("PICK FROM SCREEN", "Choose from what the phone shows now");
@@ -573,7 +587,7 @@ void LoopsDialog::showStep()
 
     const QString t = any ? s.type : QString();
     const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
-                      || t == "if" || t == "command";
+                      || (t == "if" && s.checkHasText()) || t == "command";
     m_form->setRowVisible(m_type, any && !s.isBlock());
     m_form->setRowVisible(m_check, t == "if");
     m_form->setRowVisible(m_text, text);
@@ -583,10 +597,10 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_direction, t == "swipe");
     m_form->setRowVisible(m_count, t == "swipe");
     m_form->setRowVisible(m_key, t == "key");
-    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t == "if" || t == "command" || t.startsWith("wait_"));
+    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || (t == "if" && s.checkWaits()) || t == "command" || t.startsWith("wait_"));
     m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait");
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
-        l->setText(t == "wait" ? "Time" : t == "if" ? "Wait up to" : "Give up after");
+        l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
     m_pick->setVisible(t == "tap" || t == "tap_at");
     m_test->setVisible(any && t != "else" && t != "end_if");
@@ -598,14 +612,33 @@ void LoopsDialog::showStep()
 
 void LoopsDialog::labelText(const LoopStep &s)
 {
-    const bool sites = s.type == "if" && s.check.endsWith("site");
+    const QString what = s.type == "if" ? s.check : s.type;
+    QString label = "Text", example, tip;
+    if (what == "open") {
+        label = "Address";
+    } else if (what == "wait_page") {
+        label = "Address has";
+    } else if (what.endsWith("site")) {
+        label = "Sites";
+        example = "example.com, example.org";
+        tip = "One or more sites, separated by commas. Parts such as m.example.com are included.";
+    } else if (what == "round") {
+        label = "Rounds";
+        example = "1, 4-6, every 10";
+        tip = "Rounds, ranges and \"every\" with a number, separated by commas";
+    } else if (what == "time") {
+        label = "Between";
+        example = "09:00-17:30";
+        tip = "On this computer's clock. It can go past midnight, such as 22:00-06:00.";
+    } else if (what == "command") {
+        label = "Command";
+        example = s.type == "if" ? "test -e ~/go.txt" : "notify-send \"Round $ANT_ROUND\"";
+        tip = "Runs in bash, in your home folder. It can use $ANT_URL, $ANT_TITLE, $ANT_ROUND, $ANT_LOOP and $ANT_SERIAL.";
+    }
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)))
-        l->setText(s.type == "open" ? "Address" : s.type == "wait_page" ? "Address has" : sites ? "Sites"
-                   : s.type == "command" ? "Command" : "Text");
-    m_text->setPlaceholderText(sites ? "example.com, example.org" : s.type == "command" ? "notify-send \"Round $ANT_ROUND\"" : QString());
-    m_text->setToolTip(sites ? "One or more sites, separated by commas. Parts such as m.example.com are included."
-                       : s.type == "command" ? "Runs in bash, in your home folder. It can use $ANT_URL, $ANT_TITLE, $ANT_ROUND, "
-                                               "$ANT_LOOP and $ANT_SERIAL." : QString());
+        l->setText(label);
+    m_text->setPlaceholderText(example);
+    m_text->setToolTip(tip);
 }
 
 void LoopsDialog::readStep()

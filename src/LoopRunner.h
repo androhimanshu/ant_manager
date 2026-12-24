@@ -48,6 +48,8 @@ private:
     Result touch(Run &run, const QString &command, const QHash<QString, QString> &params, QString *error);
     // Waits until the condition is true: see LoopStep::check.
     Result waitFor(Run &run, const QString &check, const QString &text, double seconds, QString *error);
+    // Answers an if: Ok = yes, Failed = no.
+    Result condition(Run &run, const LoopStep &step, QString *error);
     Result command(Run &run, const LoopStep &step, QString *error);
     Result open(Run &run, const LoopStep &step, QString *error);
     bool sleep(const Run &run, qint64 ms) const;  // false if stopped

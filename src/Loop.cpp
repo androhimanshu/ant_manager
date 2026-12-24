@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -11,7 +12,8 @@
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
                                       "command", "if", "else", "end_if"};
-const QStringList LoopStep::kChecks = {"site", "not_site", "page", "text"};
+const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
+                                       "front", "failed", "round", "time", "command"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
 
 static constexpr int kMaxText = 500;     // see Touch.cpp
@@ -45,6 +47,36 @@ bool LoopStep::isSite(const QString &url, const QString &sites)
     return false;
 }
 
+bool LoopStep::isRound(int round, const QString &text, bool *valid)
+{
+    static const QRegularExpression rx("^(?:(\\d{1,6})(?:\\s*-\\s*(\\d{1,6}))?|every\\s+(\\d{1,6}))$",
+                                       QRegularExpression::CaseInsensitiveOption);
+    bool match = false, ok = !text.trimmed().isEmpty();
+    for (const QString &part : text.split(',')) {
+        const auto m = rx.match(part.trimmed());
+        const int every = m.captured(3).toInt(), from = m.captured(1).toInt();
+        const int to = m.captured(2).isEmpty() ? from : m.captured(2).toInt();
+        if (!m.hasMatch() || (every == 0 && (from == 0 || to < from)))
+            ok = false;
+        else if (every ? round % every == 0 : round >= from && round <= to)
+            match = true;
+    }
+    if (valid)
+        *valid = ok;
+    return ok && match;
+}
+
+bool LoopStep::isTime(const QTime &time, const QString &text, bool *valid)
+{
+    const QStringList parts = text.split('-');
+    const QTime from = QTime::fromString(parts.value(0).trimmed(), "H:mm"), to = QTime::fromString(parts.value(1).trimmed(), "H:mm");
+    const bool ok = parts.size() == 2 && from.isValid() && to.isValid() && from != to;
+    if (valid)
+        *valid = ok;
+    // The end is not included. A range can go past midnight.
+    return ok && (from < to ? time >= from && time < to : time >= from || time < to);
+}
+
 bool LoopStep::isWebsite(const QString &url)
 {
     return url.startsWith("https://", Qt::CaseInsensitive) || url.startsWith("http://", Qt::CaseInsensitive);
@@ -73,8 +105,25 @@ QString LoopStep::describe(bool showTyped) const
         return "Wait for an address with " + q;
     if (type == "wait_text")
         return "Wait for " + q;
-    if (type == "if")
-        return (check == "site" ? "If the site is " : check == "not_site" ? "If the site is not in " : check == "page" ? "If the address has " : "If the page shows ") + q;
+    if (type == "if") {
+        if (check == "front")
+            return "If Chromium is in front";
+        if (check == "failed")
+            return "If the step before failed";
+        if (check == "round")
+            return "If the round is " + text;
+        if (check == "time")
+            return "If the time is " + text;
+        if (check == "command")
+            return showTyped ? "If this succeeds: " + q.mid(1, q.size() - 2) : QString("If a command succeeds");
+        static const QHash<QString, QString> words = {
+            {"site", "If the site is "},          {"not_site", "If the site is not in "},
+            {"page", "If the address has "},      {"not_page", "If the address doesn't have "},
+            {"title", "If the title has "},       {"text", "If the page shows "},
+            {"not_text", "If the page doesn't show "},
+        };
+        return words.value(check, "If ") + q;
+    }
     if (type == "else")
         return "Else";
     if (type == "end_if")
@@ -94,11 +143,11 @@ QString LoopStep::problem() const
             || (url.scheme() != "https" && url.scheme() != "http"))
             return "the address must start with https:// or http://";
     }
-    if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text" || type == "if"
-        || type == "command") {
+    if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
+        || (type == "if" && checkHasText()) || type == "command") {
         if (type == "type" ? text.isEmpty() : text.trimmed().isEmpty())
             return "the text is empty";
-        const int most = type == "command" || (type == "if" && check.endsWith("site")) ? kMaxUrl : kMaxText;
+        const int most = type == "command" || (type == "if" && (check.endsWith("site") || check == "command")) ? kMaxUrl : kMaxText;
         if (text.size() > most)
             return QString("the text is longer than %1 characters").arg(most);
         for (const QChar c : text)
@@ -106,7 +155,12 @@ QString LoopStep::problem() const
                 return "the text must be a single line";
     }
     if (type == "if" && !kChecks.contains(check))
-        return "check must be site, not_site, page or text";
+        return "check must be one of " + kChecks.join(", ");
+    bool valid = true;
+    if (type == "if" && check == "round" && (isRound(1, text, &valid), !valid))
+        return "the round must look like 1, 4-6 or every 10";
+    if (type == "if" && check == "time" && (isTime({}, text, &valid), !valid))
+        return "the time must look like 09:00-17:30";
     if (type == "if" && check.endsWith("site")) {
         const QStringList sites = siteList(text);
         if (sites.isEmpty())
@@ -134,7 +188,7 @@ QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
     if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || type == "if" || type == "command")
+        || (type == "if" && checkHasText()) || type == "command")
         o["text"] = text;
     if (type == "if")
         o["check"] = check;
@@ -150,7 +204,8 @@ QJsonObject LoopStep::toJson() const
     }
     if (type == "key")
         o["key"] = key;
-    if (type == "wait" || type == "open" || type == "if" || type == "command" || type.startsWith("wait_"))
+    if (type == "wait" || type == "open" || (type == "if" && checkWaits()) || type == "command"
+        || type.startsWith("wait_"))
         o["seconds"] = seconds;
     if (onFail != "stop" && !isBlock())
         o["on_fail"] = onFail;

@@ -4,12 +4,14 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QTime>
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
     // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, if, else, end_if
     static const QStringList kTypes;
-    static const QStringList kChecks;  // site, not_site, page, text
+    // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command
+    static const QStringList kChecks;
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
@@ -20,7 +22,7 @@ struct LoopStep {
     int count = 1;            // swipe
     QString key = "back";     // key: back or enter
     double seconds = 20;      // wait: how long. open, wait_page, wait_text, command, if: time limit
-    QString check = "site";   // if: whether text lists the site, doesn't, is in the address, or on the page
+    QString check = "site";   // if: what to check, one of kChecks
     QString onFail = "stop";
 
     // if, else, end_if: they decide which of the other steps run.
@@ -29,6 +31,13 @@ struct LoopStep {
     // as m.example.com. The sites are separated by commas or spaces.
     static bool isSite(const QString &url, const QString &sites);
     static bool isWebsite(const QString &url);
+    // Whether text such as "1, 4-6, every 10" includes the round.
+    static bool isRound(int round, const QString &text, bool *valid = nullptr);
+    // Whether the time is in text such as "09:00-17:30" or "22:00-06:00".
+    static bool isTime(const QTime &time, const QString &text, bool *valid = nullptr);
+    // What an if has: some checks have no text, or an answer without waiting.
+    bool checkHasText() const { return check != "front" && check != "failed"; }
+    bool checkWaits() const { return check != "failed" && check != "round" && check != "time"; }
     // For people. Typed text and commands are only included if showTyped is set,
     // as they can be private.
     QString describe(bool showTyped = false) const;

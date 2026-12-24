@@ -1,0 +1,82 @@
+{
+    "name": "Example 8 - More conditions",
+    "rounds": 4,
+    "pause": 2,
+    "steps": [
+        {
+            "type": "open",
+            "text": "http://localhost:8123/",
+            "seconds": 20
+        },
+        {
+            "type": "tap",
+            "text": "Close offer",
+            "on_fail": "skip"
+        },
+        {
+            "type": "if",
+            "check": "failed"
+        },
+        {
+            "type": "command",
+            "text": "echo \"round $ANT_ROUND: no pop-up\" | tee -a /tmp/ant-example.txt",
+            "seconds": 10
+        },
+        {
+            "type": "else"
+        },
+        {
+            "type": "command",
+            "text": "echo \"round $ANT_ROUND: closed the pop-up\" | tee -a /tmp/ant-example.txt",
+            "seconds": 10
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "tap",
+            "text": "Run check"
+        },
+        {
+            "type": "if",
+            "check": "not_text",
+            "text": "Working…",
+            "seconds": 10
+        },
+        {
+            "type": "command",
+            "text": "echo \"round $ANT_ROUND: the check is done\" | tee -a /tmp/ant-example.txt",
+            "seconds": 10
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "if",
+            "check": "round",
+            "text": "every 2"
+        },
+        {
+            "type": "swipe",
+            "direction": "up",
+            "count": 2
+        },
+        {
+            "type": "end_if"
+        },
+        {
+            "type": "if",
+            "check": "command",
+            "text": "test -e /tmp/ant-example.txt",
+            "seconds": 10
+        },
+        {
+            "type": "command",
+            "text": "echo \"round $ANT_ROUND: the file is there\" | tee -a /tmp/ant-example.txt",
+            "seconds": 10
+        },
+        {
+            "type": "end_if"
+        }
+    ]
+}
