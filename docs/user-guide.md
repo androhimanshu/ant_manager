@@ -1,0 +1,320 @@
+# User guide
+
+- [Requirements](#requirements)
+- [Install](#install)
+- [Prepare a phone](#prepare-a-phone)
+- [Start the app](#start-the-app)
+- [The dashboard](#the-dashboard)
+- [Actions](#actions)
+- [Public IP](#public-ip)
+- [Open page](#open-page)
+- [Touch control](#touch-control)
+- [Sounds](#sounds)
+- [Settings](#settings)
+- [Run without a window](#run-without-a-window)
+- [Wi-Fi phones](#wi-fi-phones)
+- [Managing many phones](#managing-many-phones)
+- [Security](#security)
+- [Update or remove](#update-or-remove)
+
+## Requirements
+
+| | Needed |
+|---|---|
+| Computer | Linux with a C++17 compiler, CMake 3.21 or later, Qt 6.2 or later, and `adb` |
+| Phones | Android 10 or later, with USB debugging on. Root is not needed. |
+| Sound (optional) | One of `pw-play`, `paplay` or `aplay`. Most desktops already have one. |
+
+## Install
+
+On Ubuntu or Debian:
+
+```bash
+sudo apt install build-essential cmake qt6-base-dev adb
+```
+
+The app builds itself the first time you run it. To build without starting it:
+
+```bash
+./build.sh
+```
+
+The program is created at `build/ant-manager`.
+
+To add Ant Manager to your applications menu:
+
+```bash
+./install-desktop.sh
+```
+
+The menu entry points to this folder. If you move the folder, run the script again.
+
+## Prepare a phone
+
+1. Open **Settings → About phone** and tap **Build number** seven times. This turns on Developer options.
+2. Open **Developer options** and turn on **USB debugging**. The menu's location varies by brand.
+3. Connect the phone with a USB cable that carries data. Some cables only charge.
+4. Unlock the phone and accept **Allow USB debugging?** Tick **Always allow from this computer** so it doesn't ask again.
+5. Check that the computer sees it:
+
+   ```bash
+   adb devices
+   ```
+
+   The phone should be listed with the word `device`. If it says `unauthorized`, repeat step 4.
+
+The app finds new phones by itself within a few seconds.
+
+## Start the app
+
+```bash
+./run.sh
+```
+
+`run.sh` rebuilds the app first if any source file has changed. The API server starts with the window unless you turn that off in Settings. Closing the window also stops the server.
+
+## The dashboard
+
+### Header
+
+The header shows how many phones are online and in airplane mode, the server address, and the number of API requests since launch.
+
+| Button | What it does |
+|---|---|
+| COPY URL | Copies the server address |
+| STOP SERVER / START SERVER | Turns the API server off or on. The dashboard keeps working either way. |
+| API HELP | Shows ready-to-use `curl` commands with your address, key and a real serial |
+| SETTINGS | Opens [Settings](#settings) |
+
+### All phones bar
+
+**ON**, **OFF**, **TOGGLE** and **CYCLE** act on every online phone at the same time, without asking for confirmation. TOGGLE flips each phone separately, so phones in different states stay different.
+
+This bar also has a box for adding a [Wi-Fi phone](#wi-fi-phones), a **RESCAN** button that looks for phones immediately, and the **Beep** switch.
+
+### Network map
+
+Your computer is in the centre and phones are wired to it on both sides. A new phone joins the side with fewer phones. When there are too many to fit, the map adds columns if the window is wide enough, then scrolls. The laptop stays in view.
+
+| Phone and wire | Meaning |
+|---|---|
+| Red, airplane symbol, "ON" | Airplane mode is on |
+| Green, signal bars, "OFF" | Airplane mode is off |
+| Grey, "?", dashed wire | The phone can't be read. The box says what to do. |
+| Moving arrows, `<<<<<` or `>>>>>` | A command is running on this phone. The arrows point from the computer to the phone, and stay for at least 1 second so you can see quick commands. If more than 12 phones scrolled out of view are busy, their wires stay plain. |
+
+Green only means that airplane mode is off. A green phone can still have no internet, and its IP display will say so.
+
+### Phone box
+
+Each box shows the phone's name, the [page open in Chromium](#open-page), serial number, connection type, Android version, public IP and last result. The battery level is on the phone icon, and "+" means it is charging.
+
+| Click | Result |
+|---|---|
+| Phone icon or TOGGLE | Switches airplane mode |
+| CYCLE | Turns airplane mode on, waits, then turns it off |
+| Public IP | Checks the address again |
+| TOUCH | Opens [touch control](#touch-control) for this phone |
+
+Hover over an amber message or the IP display for more detail.
+
+### Log
+
+The log lists phones coming and going, actions, IP changes and API requests. It is not saved to a file. **CLEAR** empties it.
+
+## Actions
+
+| Action | What it does |
+|---|---|
+| Toggle | Reads the current state and switches to the opposite |
+| Enable (ON) | Turns airplane mode on |
+| Disable (OFF) | Turns airplane mode off |
+| Cycle | On, wait, off. The wait is 3 seconds unless you change it. |
+
+Each action counts as successful only after the phone itself confirms the new state. If it doesn't confirm within about 3 seconds, the action is reported as failed.
+
+## Public IP
+
+The public IP is the address websites see for that phone. The phone looks it up itself, so it reflects the phone's own connection, not the computer's.
+
+It is checked when a phone is found, after airplane mode turns off (retrying for about 30 seconds while the network returns), and then about once a minute. If a check fails, the app tries again after about 20 seconds. Each check uses a small amount of the phone's data.
+
+| Display | Meaning |
+|---|---|
+| An address in green | The current public IP |
+| `CHECKING` | A routine check is running |
+| `CONNECTING` | Waiting for the network after airplane mode |
+| `NO SIGNAL` | Airplane mode is on |
+| `NO INTERNET` | The phone has no working connection |
+| `IP UNKNOWN` | The lookup services gave no usable answer |
+| `----` | Not checked yet, or the phone is not available |
+
+**Getting a new IP:** cycle a phone that uses mobile data. The mobile operator chooses the address, so a new one is likely but not guaranteed. If you often get the same one, try a longer cycle wait. A phone on Wi-Fi shares the router's address, which cycling the phone does not change.
+
+## Open page
+
+The line under a phone's name is the address of the page open in Chromium. It changes as soon as the page or tab does. Hover over it for the title and the full address. It needs the custom Chromium build.
+
+| Display | Meaning |
+|---|---|
+| An address in blue | Chromium is in front and shows this page |
+| An address in grey | Chromium is open in the background |
+| `No page open` | Chromium shows no page, for example in the tab switcher |
+| `Chromium not connected` | Chromium is closed, or is a build without this feature |
+
+After Chromium starts, it can take about 2 seconds for the address to appear. Pages in incognito tabs are shown too. Addresses are not written to the log or to a file.
+
+## Touch control
+
+**TOUCH** opens a window that shows what can be tapped in Chromium on that phone. It works only with the custom Chromium build that has touch commands, and Chromium must be open on the phone's screen.
+
+| Control | What it does |
+|---|---|
+| READ SCREEN | Lists the links, buttons and text boxes. Tick **Include what is off screen** for the rest of the page. |
+| TAP SELECTED, or a double-click | Taps the selected row, scrolling to it first if needed |
+| SWIPE UP, SWIPE DOWN | Moves further down or up the page |
+| TAP TEXT | Finds a button or link by its text, scrolls to it and taps it |
+| TYPE | Types into the text box that has the focus. Tap the text box first. |
+
+The list is read again about a second after each tap, swipe or typed text. If the page takes longer to load, press READ SCREEN.
+
+A row without a name, or with the same name as another row, is tapped at the position in the list. It must be on screen.
+
+The log shows what was tapped, but never the text you typed. Airplane mode and touch commands for the same phone wait for each other.
+
+## Sounds
+
+| Sound | Meaning |
+|---|---|
+| Two rising tones | The action succeeded |
+| Two low tones | The action failed |
+
+An action on all phones plays one sound at the end. It plays the failure sound if any phone failed. If no sound player is installed, the app falls back to the terminal bell.
+
+## Settings
+
+| Setting | Name in file | Default | Notes |
+|---|---|---|---|
+| Listen on address | `host` | `0.0.0.0` | `0.0.0.0` accepts requests from the whole network. `127.0.0.1` accepts them only from this computer. |
+| Port | `port` | `8765` | 1–65535 |
+| API key | `api_key` | empty | Empty means no key is needed |
+| Cycle wait | `cycle_delay` | `3` | Seconds, 0–120 |
+| Check phones every | `poll_interval` | `4` | Seconds, 1–120. Raise it if you have hundreds of phones. |
+| Beep when an action finishes | `sound` | `true` | Same as the Beep switch |
+| Start the API server on launch | `autostart_server` | `true` | Applies to the dashboard only |
+
+Changes apply when you press Save. If the address, port or key changed, a running server restarts.
+
+Settings are stored in `~/.config/ant_manager/config.json`:
+
+```json
+{
+    "api_key": "",
+    "autostart_server": true,
+    "cycle_delay": 3,
+    "host": "0.0.0.0",
+    "poll_interval": 4,
+    "port": 8765,
+    "sound": true
+}
+```
+
+The file appears the first time you save a setting. Edit it only while the app is closed. The API key is stored as plain text.
+
+## Run without a window
+
+Headless mode runs only the API server and phone monitoring. It needs no display, but Qt must still be installed.
+
+```bash
+./run.sh --headless
+```
+
+| Option | Meaning |
+|---|---|
+| `--headless` | Run without a window |
+| `--port <port>` | Use this port |
+| `--host <host>` | Listen on this address |
+| `--api-key <key>` | Require this key |
+| `--help`, `--version` | Show help or the version |
+
+`--port`, `--host` and `--api-key` override the settings file for that run only. They have **no effect on the dashboard**, which always uses Settings. A key given with `--api-key` is visible to other users of the computer in the process list, so the settings file is the safer place for it.
+
+Log lines go to the terminal. Press Ctrl+C to stop.
+
+### Start automatically
+
+To run the server in the background whenever you log in, create `~/.config/systemd/user/ant-manager.service`. Change the path to match your folder:
+
+```ini
+[Unit]
+Description=Ant Manager API server
+
+[Service]
+ExecStart=/home/YOU/Projects/ant_manager/build/ant-manager --headless
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+Then turn it on:
+
+```bash
+systemctl --user enable --now ant-manager
+```
+
+To read its log:
+
+```bash
+journalctl --user -u ant-manager -f
+```
+
+While this service runs, the dashboard can't use the same port. Stop the service first, or give one of them a different port.
+
+## Wi-Fi phones
+
+Type the phone's address into the box in the bar and press **ADD**. Port 5555 is assumed if you leave it out. The phone must already accept ADB over Wi-Fi. To set that up, connect it by USB once and run:
+
+```bash
+adb -s SERIAL tcpip 5555
+```
+
+**Use USB for phones you toggle.** Airplane mode usually turns Wi-Fi off, which cuts the ADB connection. The app then can't confirm the change, and can't turn airplane mode off again. If that happens, turn it off on the phone itself.
+
+## Managing many phones
+
+The app has no fixed limit. It was tested with 200 simulated phones, and with 3 real phones at once.
+
+- **USB:** each USB controller supports a limited number of devices. People commonly report 15–30 phones per controller, but it varies. PCIe USB cards add controllers.
+- **Power:** use powered USB hubs.
+- **Computer load:** every scan runs `adb` once for each phone. With hundreds of phones, increase **Check phones every**.
+
+## Security
+
+Anyone who can reach the server can control airplane mode on your phones, see their serial numbers and public IPs, and make your computer connect to ADB addresses. With an API key set, anyone who has the key can also see their addresses, and read and use the pages open in Chromium, including ones where the phone is signed in. Without a key, the server refuses touch commands and doesn't give out page addresses. To protect it:
+
+- **Set an API key** if others use your network.
+- **Listen only on this computer** if nothing else needs access: set the address to `127.0.0.1`.
+- **Don't expose the port to the internet.** The server uses plain HTTP, so the key and all data travel unencrypted. For remote access, use a VPN or an SSH tunnel.
+- **Be careful with web pages.** The server allows requests from any website (CORS), and actions also work as plain links. Without a key, a page opened on your network could trigger one, even if the server only listens on `127.0.0.1`.
+
+If a firewall blocks other computers, you can allow only your local network. Change the range to match yours:
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 8765 proto tcp
+```
+
+## Update or remove
+
+After changing or updating the source, run `./run.sh` again. It rebuilds what changed.
+
+To remove Ant Manager, delete this folder and:
+
+| Item | Location |
+|---|---|
+| Settings | `~/.config/ant_manager/` |
+| Menu entry | `~/.local/share/applications/ant-manager.desktop` |
+| Generated sounds | `/tmp/ant_manager_<your user id>/` |
+| Background service, if you made one | Run `systemctl --user disable --now ant-manager`, then delete the service file |
+
+Nothing is installed on the phones.

@@ -1,0 +1,7 @@
+<RCC>
+  <qresource prefix="/fonts">
+    <file alias="B612-Regular.ttf">fonts/B612-Regular.ttf</file>
+    <file alias="B612-Bold.ttf">fonts/B612-Bold.ttf</file>
+    <file alias="B612Mono-Regular.ttf">fonts/B612Mono-Regular.ttf</file>
+  </qresource>
+</RCC>

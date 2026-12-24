@@ -1,0 +1,62 @@
+#pragma once
+
+#include "../Config.h"
+#include "../Device.h"
+
+#include <QJsonObject>
+#include <QHash>
+#include <QMainWindow>
+#include <QPointer>
+
+class ApiServer;
+class DeviceManager;
+class NetworkView;
+class QCheckBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QTextBrowser;
+class QTimer;
+class TouchDialog;
+
+class MainWindow : public QMainWindow
+{
+    Q_OBJECT
+public:
+    MainWindow(DeviceManager *manager, ApiServer *server, QWidget *parent = nullptr);
+
+protected:
+    void closeEvent(QCloseEvent *e) override;
+
+private:
+    void build();
+    void render(const DeviceList &devices);
+    void log(const QString &level, const QString &message);
+    void onAction(const QJsonObject &r);
+    void onBatch(const QJsonObject &r);
+    void beep(bool ok);
+    void startServer();
+    void stopServer();
+    void updateServerUi();
+    void connectWifi();
+    void showApiHelp();
+    void openSettings();
+    void openTouch(const QString &serial);
+    void onTouch(const QJsonObject &r);
+
+    Config m_cfg;
+    DeviceManager *m_manager;
+    ApiServer *m_server;
+    int m_requests = 0;
+
+    QTimer *m_timer;
+    QTimer *m_renderTimer;     // merges bursts of changes into one redraw
+    DeviceList m_latest;
+    QLabel *m_summary, *m_serverLine, *m_requestLine, *m_empty;
+    QPushButton *m_copy, *m_serverBtn;
+    QLineEdit *m_addr;
+    QCheckBox *m_soundBox;
+    NetworkView *m_network;
+    QHash<QString, QPointer<TouchDialog>> m_touch;  // open touch windows
+    QTextBrowser *m_display;
+};

@@ -1,0 +1,24 @@
+#pragma once
+
+#include "../Config.h"
+
+#include <QDialog>
+
+class QCheckBox;
+class QDoubleSpinBox;
+class QLineEdit;
+class QSpinBox;
+
+class SettingsDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    explicit SettingsDialog(const Config &cfg, QWidget *parent = nullptr);
+    void apply(Config &cfg) const;
+
+private:
+    QLineEdit *m_host, *m_key;
+    QSpinBox *m_port, *m_poll;
+    QDoubleSpinBox *m_delay;
+    QCheckBox *m_sound, *m_auto;
+};

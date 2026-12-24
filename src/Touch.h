@@ -1,0 +1,38 @@
+#pragma once
+
+#include <QHash>
+#include <QJsonArray>
+#include <QString>
+#include <QStringList>
+
+// Touch commands for the Chromium build whose ModelSwipeInjector answers adb
+// broadcasts. No state and no I/O except in run(), which blocks.
+namespace Touch {
+
+using Params = QHash<QString, QString>;
+
+extern const QStringList kCommands; // list, find, at, tap, swipe, type
+
+// Commands that change something on the phone, rather than only reading it.
+bool isInput(const QString &command);
+
+// Builds the phone's shell command. Returns an empty string and sets *error if
+// the parameters are not usable.
+QString shellCommand(const QString &command, const Params &params, QString *error);
+
+struct Reply {
+    bool ok = false;
+    bool notReady = false; // Chromium is closed, in the background or busy
+    QString text;          // Chromium's answer, or what went wrong
+    int inputMs = 0;       // how long the phone goes on tapping, swiping or typing
+};
+
+// Extracts Chromium's answer from the output of `am broadcast`.
+Reply parseReply(const QString &output);
+
+// Turns the answer to list or find into one object per element.
+QJsonArray parseElements(const QString &text);
+
+Reply run(const QString &serial, const QString &shellCommand);
+
+} // namespace Touch

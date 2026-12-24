@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.21)
+project(AntManager VERSION 2.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network)
+find_package(Threads REQUIRED)
+
+add_executable(ant-manager
+  src/main.cpp
+  src/Device.h src/Device.cpp
+  src/Adb.h src/Adb.cpp
+  src/Touch.h src/Touch.cpp
+  src/DeviceManager.h src/DeviceManager.cpp
+  src/PageWatcher.h src/PageWatcher.cpp
+  src/ApiServer.h src/ApiServer.cpp
+  src/Sound.h src/Sound.cpp
+  src/Config.h src/Config.cpp
+  src/ui/Theme.h src/ui/Theme.cpp
+  src/ui/Widgets.h src/ui/Widgets.cpp
+  src/ui/PhoneModule.h src/ui/PhoneModule.cpp
+  src/ui/NetworkView.h src/ui/NetworkView.cpp
+  src/ui/SettingsDialog.h src/ui/SettingsDialog.cpp
+  src/ui/TouchDialog.h src/ui/TouchDialog.cpp
+  src/ui/MainWindow.h src/ui/MainWindow.cpp
+  resources/resources.qrc
+)
+target_compile_definitions(ant-manager PRIVATE APP_VERSION="${PROJECT_VERSION}")
+target_compile_options(ant-manager PRIVATE -Wall -Wextra)
+target_link_libraries(ant-manager PRIVATE Qt6::Widgets Qt6::Network Threads::Threads)
+
+install(TARGETS ant-manager RUNTIME DESTINATION bin)
