@@ -15,8 +15,10 @@ class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QProgressBar;
 class QPushButton;
 class QSpinBox;
+class QTimer;
 
 // Creates, changes, tests and runs loops. Not modal.
 class LoopsDialog : public QDialog
@@ -58,6 +60,8 @@ private:
     void findIndex(const QString &text, int x, int y, int index);
     void run(const Loop &loop);
     void updateRun();
+    int firstRow(const QString &serial) const;
+    void showResults(const QJsonObject &status, int first);
     void message(const QString &text, bool ok);
     QString phone() const;
 
@@ -68,6 +72,9 @@ private:
     bool m_dirty = false;
     bool m_loading = false;  // the widgets are being filled in, not edited
     bool m_picking = false;
+    int m_testRow = -1;      // the step that is or was tested, on m_testSerial
+    QString m_testSerial;
+    int m_followed = -1;     // the running row that was last scrolled to
 
     QListWidget *m_names, *m_steps;
     QLineEdit *m_name, *m_text;
@@ -76,6 +83,8 @@ private:
     QCheckBox *m_forever;
     QComboBox *m_type, *m_check, *m_direction, *m_key, *m_onFail, *m_phone;
     QFormLayout *m_form;
-    QLabel *m_message, *m_progress;
+    QLabel *m_message, *m_state, *m_doing, *m_info, *m_empty;
+    QProgressBar *m_progress;
+    QTimer *m_clock;
     QPushButton *m_save, *m_pick, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete;
 };

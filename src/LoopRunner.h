@@ -29,6 +29,8 @@ public:
     bool isRunning(const QString &serial) const;
     // How the loop on this phone is doing, or how the last one went.
     QJsonObject status(const QString &serial) const;
+    // The steps that status() is about.
+    QList<LoopStep> steps(const QString &serial) const;
 
 signals:
     void changed(const QString &serial, const QJsonObject &status);
@@ -51,5 +53,6 @@ private:
     mutable QMutex m_lock;
     QMap<QString, std::shared_ptr<Run>> m_runs;  // running
     QMap<QString, QJsonObject> m_status;
+    QMap<QString, QList<LoopStep>> m_steps;
     QThreadPool m_pool;
 };

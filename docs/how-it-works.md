@@ -172,9 +172,10 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/Widgets.*` | Phone icon, IP display, panel background |
 | `src/ui/TouchDialog.*` | Touch control window |
 | `src/ui/LoopsDialog.*` | Loops window |
+| `src/ui/StepDelegate.*` | Draws a step in the loops window, and how it went |
 | `src/ui/SettingsDialog.*` | Settings window |
 | `src/ui/Theme.*` | Colours, fonts, style sheet |
-| `resources/` | Fonts and their licence |
+| `resources/` | Fonts and their licence, small images |
 | `legacy-python/` | The earlier Python version, not used |
 
 ## Making changes

@@ -2,12 +2,14 @@
 
 #include "../DeviceManager.h"
 #include "../LoopRunner.h"
+#include "StepDelegate.h"
 #include "Theme.h"
 #include "Widgets.h"
 
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -17,9 +19,13 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStyle>
+#include <QTimer>
 #include <QVBoxLayout>
 
 using namespace Theme;
@@ -44,22 +50,26 @@ LoopsDialog::LoopsDialog(DeviceManager *manager, LoopRunner *runner, QWidget *pa
     : QDialog(parent), m_manager(manager), m_runner(runner)
 {
     setWindowTitle("Loops");
-    resize(980, 640);
+    resize(1080, 720);
     auto *lay = new QVBoxLayout(this);
     lay->setContentsMargins(16, 16, 16, 16);
     lay->setSpacing(12);
     auto *row = new QHBoxLayout;
     row->setSpacing(16);
-    row->addWidget(buildLoops(), 2);
-    row->addWidget(buildSteps(), 4);
-    row->addWidget(buildStepForm(), 3);
+    // Only the steps grow, so that the columns stay put when the form changes.
+    QWidget *loops = buildLoops(), *steps = buildSteps(), *form = buildStepForm();
+    loops->setFixedWidth(190);
+    form->setFixedWidth(290);
+    row->addWidget(loops);
+    row->addWidget(steps, 1);
+    row->addWidget(form);
     lay->addLayout(row, 1);
     lay->addWidget(buildRunBar());
 
-    connect(m_runner, &LoopRunner::changed, this, [this](const QString &serial) {
-        if (serial == phone())
-            updateRun();
-    });
+    m_clock = new QTimer(this);  // for the running times
+    m_clock->setInterval(500);
+    connect(m_clock, &QTimer::timeout, this, &LoopsDialog::updateRun);
+    connect(m_runner, &LoopRunner::changed, this, &LoopsDialog::updateRun);
     setDevices(m_manager->snapshot());
     const QStringList names = LoopStore::names();
     reloadNames(names.value(0));
@@ -75,7 +85,10 @@ QWidget *LoopsDialog::buildLoops()
     lay->setContentsMargins(0, 0, 0, 0);
     lay->addWidget(makeLegend("Loops", 10, LegendDim));
     m_names = new QListWidget;
-    m_names->setObjectName("elements");
+    m_names->setObjectName("loops");
+    m_names->setIconSize({14, 14});
+    m_names->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_names->setTextElideMode(Qt::ElideRight);
     connect(m_names, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item, QListWidgetItem *before) {
         if (!item || item->text() == m_savedName)
             return;
@@ -113,6 +126,7 @@ QWidget *LoopsDialog::buildSteps()
     auto *w = new QWidget;
     auto *lay = new QVBoxLayout(w);
     lay->setContentsMargins(0, 0, 0, 0);
+    lay->addWidget(makeLegend("Steps", 10, LegendDim));
     auto *top = new QHBoxLayout;
     m_name = new QLineEdit;
     m_name->setPlaceholderText("Name of the loop");
@@ -147,12 +161,20 @@ QWidget *LoopsDialog::buildSteps()
     });
 
     m_steps = new QListWidget;
-    m_steps->setObjectName("elements");
+    m_steps->setObjectName("steps");
+    m_steps->setItemDelegate(new StepDelegate(m_steps));
+    m_steps->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_empty = new QLabel("No steps yet.\nPress ADD STEP to choose the first one.");
+    m_empty->setAlignment(Qt::AlignCenter);
+    m_empty->setStyleSheet("color: " + LegendDim + ";");
+    m_empty->setAttribute(Qt::WA_TransparentForMouseEvents);
+    (new QVBoxLayout(m_steps->viewport()))->addWidget(m_empty);
     connect(m_steps, &QListWidget::currentRowChanged, this, [this] { showStep(); });
     lay->addWidget(m_steps, 1);
 
     auto *row = new QHBoxLayout;
     auto *add = button("ADD STEP", "Add a step below the selected one");
+    add->setObjectName("menu");
     auto *menu = new QMenu(add);
     for (const auto &t : kTypeNames)
         menu->addAction(t.name, this, [this, type = QString(t.type)] { addStep(type); });
@@ -254,6 +276,8 @@ QWidget *LoopsDialog::buildStepForm()
             end.type = "end_if";
             one.steps << end;
         }
+        m_testRow = row;
+        m_testSerial = phone();
         run(one);
     });
     lay->addSpacing(6);
@@ -265,33 +289,58 @@ QWidget *LoopsDialog::buildStepForm()
 
 QWidget *LoopsDialog::buildRunBar()
 {
-    auto *w = new QWidget;
+    auto *w = new QFrame;
+    w->setObjectName("card");
     auto *lay = new QVBoxLayout(w);
-    lay->setContentsMargins(0, 0, 0, 0);
-    m_message = new QLabel;
-    m_message->setWordWrap(true);
-    m_message->setTextFormat(Qt::PlainText);
-    lay->addWidget(m_message);
+    lay->setContentsMargins(14, 12, 14, 12);
+    lay->setSpacing(10);
+
+    auto *head = new QHBoxLayout;
+    head->setSpacing(12);
+    m_state = new QLabel;
+    m_state->setAlignment(Qt::AlignCenter);
+    m_state->setFont(legendFont(10, true, 1));
+    m_state->setFixedSize(92, 22);
+    m_doing = new QLabel;
+    m_doing->setTextFormat(Qt::PlainText);
+    m_doing->setWordWrap(true);
+    m_doing->setFixedHeight(34);  // two lines, so that nothing jumps
+    m_doing->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_info = new QLabel;
+    m_info->setFont(monoFont(12));
+    head->addWidget(m_state);
+    head->addWidget(m_doing, 1);
+    head->addWidget(m_info);
+    lay->addLayout(head);
+    m_progress = new QProgressBar;
+    m_progress->setTextVisible(false);
+    m_progress->setFixedHeight(6);
+    lay->addWidget(m_progress);
+
     auto *row = new QHBoxLayout;
+    row->setSpacing(10);
     row->addWidget(new QLabel("Phone"));
     m_phone = new QComboBox;
     m_phone->setMinimumWidth(220);
     connect(m_phone, &QComboBox::currentIndexChanged, this, &LoopsDialog::updateRun);
     row->addWidget(m_phone);
+    m_message = new QLabel;
+    m_message->setWordWrap(true);
+    m_message->setTextFormat(Qt::PlainText);
+    row->addWidget(m_message, 1);
     m_start = button("START", "Save this loop and run it on the phone");
+    m_start->setObjectName("start");
     connect(m_start, &QPushButton::clicked, this, [this] {
-        if (save())
+        if (save()) {
+            m_testRow = -1;
             run(m_loop);
+        }
     });
     m_stop = button("STOP", "Stop after the current step");
+    m_stop->setObjectName("stop");
     connect(m_stop, &QPushButton::clicked, this, [this] { m_runner->stop(phone()); });
     row->addWidget(m_start);
     row->addWidget(m_stop);
-    m_progress = new QLabel;
-    m_progress->setWordWrap(true);
-    m_progress->setTextFormat(Qt::PlainText);
-    m_progress->setMinimumHeight(34);
-    row->addWidget(m_progress, 1);
     lay->addLayout(row);
     return w;
 }
@@ -418,14 +467,19 @@ void LoopsDialog::refreshStepList()
     const QList<Loop::Block> blocks = m_loop.blocks();
     for (int i = 0; i < m_loop.steps.size(); ++i) {
         const LoopStep &s = m_loop.steps[i];
-        auto *item = new QListWidgetItem(QString("%1.  %2%3").arg(i + 1).arg(QString(blocks[i].depth * 6, ' '), s.describe(true)), m_steps);
+        auto *item = new QListWidgetItem(s.describe(true), m_steps);
+        item->setData(StepDelegate::DepthRole, blocks[i].depth);
+        item->setData(StepDelegate::BlockRole, s.isBlock());
         const QString problem = s.problem().isEmpty() ? blocks[i].problem : s.problem();
         if (!problem.isEmpty()) {
-            item->setForeground(QColor(Amber));
+            item->setData(StepDelegate::ProblemRole, true);
+            item->setData(StepDelegate::DetailRole, "incomplete");
             item->setToolTip(problem.toHtmlEscaped());
         }
     }
     m_steps->setCurrentRow(qMin(row, m_steps->count() - 1));
+    m_empty->setVisible(m_loop.steps.isEmpty());
+    updateRun();
 }
 
 void LoopsDialog::selectStep(int row)
@@ -682,31 +736,160 @@ void LoopsDialog::run(const Loop &loop)
     updateRun();
 }
 
+// The row of the first step that the runner's results are about, or -1 if they
+// are about other steps than the ones shown.
+int LoopsDialog::firstRow(const QString &serial) const
+{
+    const QList<LoopStep> ran = m_runner->steps(serial);
+    const bool test = m_testRow >= 0 && m_testSerial == serial;
+    const int first = test ? m_testRow : 0, count = test ? 1 : int(ran.size());
+    if (ran.isEmpty() || first + count > m_loop.steps.size() || (!test && count != m_loop.steps.size()))
+        return -1;
+    for (int i = 0; i < count; ++i)
+        if (ran[i].toJson() != m_loop.steps[first + i].toJson())
+            return -1;
+    return test || m_runner->status(serial).value("loop").toString() == m_savedName ? first : -1;
+}
+
+// "4 s", "1:05" or "2:01:05"
+static QString duration(qint64 ms)
+{
+    const qint64 s = qMax<qint64>(0, ms) / 1000;
+    if (s < 60)
+        return QString("%1 s").arg(s);
+    const QString rest = QString("%1:%2").arg(s / 60 % 60, s < 3600 ? 1 : 2, 10, QChar('0')).arg(s % 60, 2, 10, QChar('0'));
+    return s < 3600 ? rest : QString::number(s / 3600) + ':' + rest;
+}
+
+static QDateTime timeOf(const QJsonObject &status, const char *key)
+{
+    return QDateTime::fromString(status.value(key).toString(), Qt::ISODateWithMs);
+}
+
+void LoopsDialog::showResults(const QJsonObject &status, int first)
+{
+    static const QHash<QString, StepDelegate::State> states = {
+        {"done", StepDelegate::Done},     {"skipped", StepDelegate::Skipped}, {"failed", StepDelegate::Failed},
+        {"yes", StepDelegate::Yes},       {"no", StepDelegate::No},           {"stopped", StepDelegate::Stopped},
+    };
+    const bool running = status.value("running").toBool();
+    const QJsonArray results = status.value("results").toArray();
+    const int current = running && !status.value("pausing").toBool() ? status.value("step").toInt() - 1 : -1;
+    const int count = first < 0 ? 0 : m_testRow >= 0 ? 1 : int(m_loop.steps.size());
+    for (int row = 0; row < m_steps->count(); ++row) {
+        QListWidgetItem *item = m_steps->item(row);
+        const int i = row - first;
+        auto state = StepDelegate::Idle;
+        QString detail;
+        if (first >= 0 && i >= 0 && i < count) {
+            const QString result = results.at(i).toString();
+            state = i == current ? StepDelegate::Running
+                                 : states.value(result, running ? StepDelegate::Todo : StepDelegate::Idle);
+            if (i == current)
+                detail = duration(timeOf(status, "step_started").msecsTo(QDateTime::currentDateTime()));
+            else if (result == "yes" || result == "no" || result == "skipped" || result == "failed" || result == "stopped")
+                detail = result;
+        }
+        if (item->data(StepDelegate::ProblemRole).toBool())
+            detail = "incomplete";
+        // Unchanged data is not redrawn.
+        item->setData(StepDelegate::StateRole, state);
+        item->setData(StepDelegate::DetailRole, detail);
+        item->setData(Qt::AccessibleTextRole, detail.isEmpty() ? item->text() : item->text() + ", "
+                                              + (state == StepDelegate::Running ? QString("running") : detail));
+    }
+    const int row = first >= 0 && current >= 0 ? first + current : -1;
+    if (row != m_followed && row >= 0 && row < m_steps->count())
+        m_steps->scrollToItem(m_steps->item(row));
+    m_followed = row;
+}
+
 void LoopsDialog::updateRun()
 {
     const QString serial = phone();
     const QJsonObject s = m_runner->status(serial);
-    const bool running = s.value("running").toBool();
-    m_start->setEnabled(!serial.isEmpty() && !running);
+    const bool running = s.value("running").toBool(), ran = !s.value("loop").isNull() && !serial.isEmpty();
+    const bool failed = s.value("error").isString(), stopped = s.value("stopped").toBool();
+    m_start->setEnabled(!serial.isEmpty() && !running && !m_loop.steps.isEmpty());
     m_test->setEnabled(!serial.isEmpty() && !running);
     m_pick->setEnabled(!serial.isEmpty() && !running && !m_picking);
     m_stop->setEnabled(running);
-    QString text;
+
+    const int first = firstRow(serial);
+    showResults(s, first);
+
+    // state, what it is doing, and how far it is
+    const auto [word, color] = serial.isEmpty() ? std::pair{"NO PHONE", Amber}
+                               : running        ? std::pair{"RUNNING", Green}
+                               : !ran           ? std::pair{"READY", LegendDim}
+                               : failed         ? std::pair{"FAILED", Amber}
+                               : stopped        ? std::pair{"STOPPED", LegendDim}
+                                                : std::pair{"FINISHED", Green};
+    m_state->setText(word);
+    const QString stateStyle = QString("color: %1; border: 1px solid %1; border-radius: 3px;").arg(color);
+    if (m_state->styleSheet() != stateStyle)
+        m_state->setStyleSheet(stateStyle);
+
+    const int round = s.value("round").toInt(), rounds = s.value("rounds").toInt();
+    const int step = s.value("step").toInt(), steps = qMax(1, s.value("steps").toInt());
+    QString doing, info;
     if (serial.isEmpty()) {
-        text = "No phone is connected.";
-    } else if (running) {
-        const int rounds = s.value("rounds").toInt();
-        text = QString("%1: round %2%3, step %4 of %5\n%6")
-                   .arg(s.value("loop").toString()).arg(s.value("round").toInt())
-                   .arg(rounds ? QString(" of %1").arg(rounds) : QString())
-                   .arg(s.value("step").toInt()).arg(s.value("steps").toInt()).arg(s.value("doing").toString());
-    } else if (!s.value("loop").isNull()) {
-        text = s.value("loop").toString() + ": " + s.value("doing").toString();
-        if (s.value("condition").isBool())
-            text += s.value("condition").toBool() ? "\nLast If: yes" : "\nLast If: no";
+        doing = "Connect a phone to run loops.";
+    } else if (!ran) {
+        doing = "Press START to run this loop.";
+    } else {
+        const QString name = s.value("loop").toString();
+        doing = name + ": " + s.value("doing").toString();
+        if (!running && s.value("condition").isBool())
+            doing += s.value("condition").toBool() ? ". Last If: yes" : ". Last If: no";
+        if (running && first < 0)
+            doing += name == m_savedName ? "\nThis run started before your changes." : "\nYou are looking at another loop.";
+        const QDateTime end = running ? QDateTime::currentDateTime() : timeOf(s, "ended");
+        info = QString("Round %1%2   %3").arg(round).arg(rounds ? QString(" of %1").arg(rounds) : QString(),
+                                                        duration(timeOf(s, "started").msecsTo(end)));
     }
-    m_progress->setText(text);
-    m_progress->setStyleSheet("color: " + (s.value("error").isString() ? Amber : Legend) + ";");
+    m_doing->setText(doing);
+    m_doing->setToolTip(doing.toHtmlEscaped());
+    m_info->setText(info);
+
+    // Without a last round, the bar shows the progress of the current one.
+    const bool pausing = s.value("pausing").toBool();
+    const int done = pausing ? steps : qMax(0, step - 1);
+    if (m_progress->property("failed").toBool() != failed) {
+        m_progress->setProperty("failed", failed);
+        m_progress->style()->polish(m_progress);
+    }
+    m_progress->setRange(0, 1000);
+    m_progress->setValue(!ran ? 0 : !running && !failed && !stopped ? 1000
+                         : rounds ? int(1000.0 * (qMax(0, round - 1) + double(done) / steps) / rounds) : 1000 * done / steps);
+
+    // a mark at each loop that is running on some phone
+    QSet<QString> active;
+    for (int i = 0; i < m_phone->count(); ++i) {
+        const QJsonObject o = m_runner->status(m_phone->itemData(i).toString());
+        if (o.value("running").toBool())
+            active << o.value("loop").toString();
+    }
+    static const auto icon = [](StepDelegate::State state) {
+        QPixmap pix(28, 28);
+        pix.setDevicePixelRatio(2);
+        pix.fill(Qt::transparent);
+        QPainter p(&pix);
+        p.setRenderHint(QPainter::Antialiasing);
+        StepDelegate::drawMark(&p, QRectF(0, 0, 14, 14), state);
+        return QIcon(pix);
+    };
+    static const QIcon on = icon(StepDelegate::Running), off = icon(StepDelegate::Idle);
+    for (int i = 0; i < m_names->count(); ++i) {
+        QListWidgetItem *item = m_names->item(i);
+        const bool a = active.contains(item->text());
+        if (item->icon().isNull() || item->data(Qt::UserRole).toBool() != a) {
+            item->setIcon(a ? on : off);
+            item->setData(Qt::UserRole, a);
+            item->setToolTip(item->text().toHtmlEscaped() + (a ? ", running" : ""));
+        }
+    }
+    running ? (m_clock->isActive() ? void() : m_clock->start()) : m_clock->stop();
 }
 
 void LoopsDialog::message(const QString &text, bool ok)

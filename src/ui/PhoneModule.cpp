@@ -42,6 +42,7 @@ PhoneModule::PhoneModule(const QString &serial, QWidget *parent) : PanelModule(p
     connect(m_ip, &Readout::clicked, this, [this] { emit ipCheckRequested(m_serial); });
     col->addWidget(m_ip);
     m_note = new QLabel;
+    m_note->setTextFormat(Qt::PlainText);
     m_note->setWordWrap(true);
     m_note->setFixedHeight(30);
     m_note->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -167,7 +168,13 @@ void PhoneModule::updateFrom(const Device &d)
         note = d.loop.text;
         noteColor = d.loop.failed ? Amber : LegendDim;
     }
-    m_note->setText(note);
+    // The step of a loop is on a line of its own, and can be long.
+    QStringList lines = note.split('\n');
+    if (lines.size() > 1) {
+        tip = lines[1];
+        lines[1] = m_note->fontMetrics().elidedText(lines[1], Qt::ElideRight, Width - 24 - m_phone->sizeHint().width() - 16);
+    }
+    m_note->setText(lines.join('\n'));
     m_note->setToolTip(tip);
     const QString style = "color: " + noteColor + "; font-size: 11px;";
     if (m_note->styleSheet() != style)  // re-applying a style sheet is slow

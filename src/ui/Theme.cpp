@@ -44,6 +44,14 @@ QPushButton:hover { border-color: @legendDim; }
 QPushButton:pressed { background: #12171A; padding-top: 8px; padding-bottom: 6px; }
 QPushButton:focus { border: 2px solid @cyan; }
 QPushButton:disabled { color: @unlit; background: #262D33; border-color: #1A1F23; }
+QPushButton#start { background: @green; color: #06180E; padding: 9px 22px; }
+QPushButton#start:hover { background: #7BEBA9; }
+QPushButton#stop { color: @red; border-color: @red; padding: 9px 22px; }
+QPushButton#stop:hover { background: #3A1C1B; }
+QPushButton#start:disabled, QPushButton#stop:disabled { color: @unlit; background: #262D33; border-color: #1A1F23; }
+QPushButton#menu { padding-right: 26px; }
+QPushButton#menu::menu-indicator { image: url(:/images/down.png); width: 10px; height: 6px;
+    subcontrol-origin: padding; subcontrol-position: center right; right: 10px; }
 QPushButton#small { padding: 5px 2px; font-size: 10px; }
 QPushButton#quiet { background: transparent; border: 1px solid @panelLo; color: @legendDim; }
 QPushButton#quiet:hover { color: @legend; border-color: @legendDim; }
@@ -55,6 +63,17 @@ QLineEdit, QSpinBox, QDoubleSpinBox {
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 2px solid @cyan; }
 QComboBox { background: @face; border: 1px solid @bezel; border-radius: 3px; padding: 6px 8px; }
 QComboBox:focus { border: 2px solid @cyan; }
+QComboBox::drop-down { border: none; width: 24px; }
+QComboBox::down-arrow { image: url(:/images/down.png); width: 10px; height: 6px; }
+QSpinBox, QDoubleSpinBox { padding-right: 24px; }
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { subcontrol-origin: border; width: 22px;
+    background: transparent; border: none; }
+QAbstractSpinBox::up-button { subcontrol-position: top right; }
+QAbstractSpinBox::down-button { subcontrol-position: bottom right; }
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: @panelLo; }
+QAbstractSpinBox::up-arrow { image: url(:/images/up.png); width: 10px; height: 6px; }
+QAbstractSpinBox::down-arrow { image: url(:/images/down.png); width: 10px; height: 6px; }
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: @unlit; }
 QComboBox QAbstractItemView, QMenu { background: @face; color: @legend; border: 1px solid @panelLo;
     selection-background-color: @cyan; selection-color: #000; }
 QMenu::item { padding: 6px 18px; }
@@ -62,7 +81,7 @@ QMenu::item:selected { background: @cyan; color: #000; }
 QCheckBox { spacing: 8px; color: @legendDim; }
 QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid @legendDim;
     border-radius: 2px; background: @face; }
-QCheckBox::indicator:checked { background: @green; border-color: @green; }
+QCheckBox::indicator:checked { background: @green; border-color: @green; image: url(:/images/check.png); }
 QCheckBox:focus { color: @cyan; }
 
 QTextBrowser#display { background: @display; border: 6px solid @bezel; border-radius: 4px;
@@ -70,6 +89,15 @@ QTextBrowser#display { background: @display; border: 6px solid @bezel; border-ra
 QTreeWidget#elements, QListWidget#elements { background: @display; border: 6px solid @bezel; border-radius: 4px; }
 QTreeWidget#elements::item, QListWidget#elements::item { padding: 4px; }
 QTreeWidget#elements::item:selected, QListWidget#elements::item:selected { background: @cyan; color: #000; }
+QListWidget#loops, QListWidget#steps { background: @display; border: 1px solid @bezel; border-radius: 4px;
+    outline: none; }
+QListWidget#loops::item { padding: 8px 6px; border-left: 3px solid transparent; }
+QListWidget#loops::item:hover { background: #12181C; }
+QListWidget#loops::item:selected { background: #1B2C35; color: @legend; border-left: 3px solid @cyan; }
+QFrame#card { background: @cabin; border: 1px solid @bezel; border-radius: 4px; }
+QProgressBar { background: @bezel; border: none; border-radius: 3px; }
+QProgressBar::chunk { background: @green; border-radius: 3px; }
+QProgressBar[failed="true"]::chunk { background: @amber; }
 QHeaderView::section { background: @face; color: @legendDim; border: none; padding: 5px; font-size: 11px; }
 QSplitter::handle { background: transparent; }
 QDialog, QMessageBox { background: @panel; }
@@ -79,6 +107,7 @@ QToolTip { background: @face; color: @legend; border: 1px solid @panelLo; }
         {"@cabin", Cabin},   {"@panelLo", PanelLo}, {"@panel", Panel},     {"@legendDim", LegendDim},
         {"@legend", Legend}, {"@face", Face},       {"@bezel", Bezel},     {"@unlit", Unlit},
         {"@cyan", Cyan},     {"@green", Green},     {"@display", Display}, {"@sans", Sans},
+        {"@red", Red},     {"@amber", Amber},
     };
     for (const auto &[k, v] : vars)
         s.replace(k, v);

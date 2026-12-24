@@ -4,4 +4,9 @@
     <file alias="B612-Bold.ttf">fonts/B612-Bold.ttf</file>
     <file alias="B612Mono-Regular.ttf">fonts/B612Mono-Regular.ttf</file>
   </qresource>
+  <qresource prefix="/images">
+    <file alias="check.png">images/check.png</file>
+    <file alias="up.png">images/up.png</file>
+    <file alias="down.png">images/down.png</file>
+  </qresource>
 </RCC>

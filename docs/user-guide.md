@@ -240,6 +240,20 @@ A condition that is already true on the old page counts immediately. **TEST THIS
 
 ### Running
 
+While a loop runs, the window shows how far it is:
+
+| Mark | Meaning |
+|---|---|
+| Green row, ▶ | This step is running, with the time it has taken so far |
+| ✓ | Done in this round. An If also says **yes**. |
+| Arrow, **no** | The If wasn't true, so it went on at the Else |
+| –, **skipped** | It failed, and is set to be skipped |
+| ✕, **failed** | The loop stopped here. The reason is at the bottom. |
+
+The panel at the bottom shows the current step, the round, the total time and a progress bar. For a loop without a last round, the bar shows the current round. A ▶ in the list of loops marks those that are running. The phone's box on the dashboard names the current step too.
+
+You can look at or change other loops meanwhile. If you change the one that is running, its marks disappear, as the run goes on with the old steps.
+
 **STOP** lets the current step finish first. Each phone runs one loop at a time, and different phones can run loops at once. Closing the app stops all loops. Changing a loop doesn't affect one that is running.
 
 Loops are files in `~/.config/ant_manager/loops`, which you can copy or back up. **Typed text is saved in them unencrypted, so don't put passwords in loops.** It is not written to the log.
