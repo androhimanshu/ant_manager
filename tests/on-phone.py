@@ -173,6 +173,27 @@ class Phone:
         rounds, doing = self.run("Outer", 1)
         self.check("it can be skipped when it fails", rounds == [["skipped", "done"]], doing)
 
+    def serial_no(self):
+        """The serial number, in commands that reach the phone with it."""
+        note = os.path.join(self.folder, "serial")
+        ask = 'adb -s "$ANT_SERIAL_NO" shell getprop ro.product.model'
+        steps = [{"type": "command", "text": 'printf %%s "$ANT_SERIAL_NO" > "%s"' % note, "seconds": 10},
+                 set_variable("model", ask, "command"), set_variable("printed", 'echo "$ANT_SERIAL_NO"', "command")]
+        at = len(steps)
+        steps += variable_is("printed", "is", "{serial_no}")
+        steps += variable_is("model", "is", adb("-s", self.serial, "shell", "getprop ro.product.model").strip())
+        steps += [{"type": "if", "check": "command", "text": '[ "$ANT_SERIAL_NO" = "%s" ]' % self.serial, "seconds": 10},
+                  {"type": "end_if"}]
+        self.save("Serial number", steps)
+        rounds, doing = self.run("Serial number", 1)
+        if not self.finished("serial_no in commands", rounds, doing):
+            return
+        with open(note) as f:
+            self.check("Run a command gets the serial number", f.read() == self.serial)
+        self.check("Set a variable gets the same as {serial_no}", rounds[0][at] == "yes", rounds)
+        self.check("adb in a command reaches this phone", rounds[0][at + 3] == "yes", rounds)
+        self.check("If gets it in a command", rounds[0][at + 6] == "yes", rounds)
+
     def examples(self):
         names = {}
         for path in glob.glob(os.path.join(ROOT, "examples/loops/Example *.json")):
@@ -237,6 +258,7 @@ def main():
         phone.variables()
         phone.tabs()
         phone.loops()
+        phone.serial_no()
         phone.examples()
     finally:
         for p in started:
