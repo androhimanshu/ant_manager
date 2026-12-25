@@ -449,6 +449,47 @@ void LoopsTest::tapById()
     QVERIFY2(o.doing.contains("no element IDs"), qPrintable(o.doing));
 }
 
+static LoopStep ifIdStep(const QString &check, const QString &id, double seconds)
+{
+    LoopStep s = step("if");
+    s.check = check;
+    s.id = id;
+    s.seconds = seconds;
+    return s;
+}
+
+void LoopsTest::ifId()
+{
+    // The runner's view of an If: the steps in it run or don't.
+    auto swipes = [&](const LoopStep &s, qint64 *ms = nullptr) {
+        FakePhones::clear();
+        QElapsedTimer t;
+        t.start();
+        const Outcome o = run(*m_runner, loopOf({s, step("swipe"), step("else"), step("key"), step("end_if")}));
+        if (ms)
+            *ms = t.elapsed();
+        const QStringList calls = FakePhones::calls("FAKE1");
+        return !o.doing.startsWith("Finished") || calls.size() != 1 ? QString("wrong: ") + o.doing + calls.join(';')
+               : calls[0].startsWith("swipe")                      ? QString("yes") : QString("no");
+    };
+    QCOMPARE(swipes(ifIdStep("element", "1f0c9a3e", 5)), QString("yes"));
+    QCOMPARE(swipes(ifIdStep("element", "deadbeef", 0)), QString("no"));
+    QCOMPARE(swipes(ifIdStep("not_element", "1f0c9a3e", 0)), QString("no"));
+    QCOMPARE(swipes(ifIdStep("not_element", "deadbeef", 5)), QString("yes"));
+    // It waits until the element appears, and no longer. "cafe0001" does that 1.5 s after it is first looked for.
+    qint64 ms = 0;
+    QCOMPARE(swipes(ifIdStep("element", "cafe0001", 20), &ms), QString("yes"));
+    QVERIFY2(ms > 1400 && ms < 15000, qPrintable(QString::number(ms)));
+    // Without ids, nothing is known about the element.
+    QFile old(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.noids");
+    QVERIFY(old.open(QIODevice::WriteOnly));
+    old.close();
+    const QString yes = swipes(ifIdStep("element", "1f0c9a3e", 0)), no = swipes(ifIdStep("not_element", "1f0c9a3e", 0));
+    QVERIFY(old.remove());
+    QCOMPARE(yes, QString("no"));
+    QCOMPARE(no, QString("no"));
+}
+
 void LoopsTest::setBattery(int level)
 {
     QFile f(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.battery");

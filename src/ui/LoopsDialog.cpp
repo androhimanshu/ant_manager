@@ -247,6 +247,7 @@ QWidget *LoopsDialog::buildSteps()
     menu->addSeparator();
     menu->addAction("If / else", this, [this] { addStep("if"); });
     menu->addAction("If the site is not in a list", this, [this] { addStep("if_not_site"); });
+    menu->addAction("If an element ID appears", this, [this] { addStep("if_element"); });
     menu->addAction("If a variable is equal to", this, [this] { addStep("if_equal"); });
     menu->addAction("If a variable is not equal to", this, [this] { addStep("if_not_equal"); });
     menu->addAction("If the battery is low", this, [this] { addStep("if_battery"); });
@@ -292,6 +293,8 @@ QWidget *LoopsDialog::buildStepForm()
         {"The title has", "title"},
         {"The page shows", "text"},
         {"The page doesn't show", "not_text"},
+        {"An element ID is on the page", "element"},
+        {"An element ID isn't on the page", "not_element"},
         {"Chromium is in front", "front"},
         {"The step before failed", "failed"},
         {"The round is", "round"},
@@ -847,6 +850,10 @@ void LoopsDialog::addStep(const QString &kind)
         s.check = "variable";
         s.compare = kind == "if_equal" ? "is" : "not";
     }
+    if (kind == "if_element") {
+        s.check = "element";
+        s.seconds = 10;
+    }
     if (kind == "if_battery") {
         s.check = "battery";
         s.text = "20";
@@ -1016,7 +1023,7 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_from, t == "set");
     m_form->setRowVisible(m_compare, compares);
     m_form->setRowVisible(m_text, text);
-    m_form->setRowVisible(m_id, t == "tap_element");
+    m_form->setRowVisible(m_id, any && s.isById());
     m_form->setRowVisible(m_inner, t == "loop");
     m_insert->setVisible(text);
     m_form->setRowVisible(m_tabBy, t == "tab");
@@ -1044,7 +1051,7 @@ void LoopsDialog::showStep()
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
     m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || t == "tab" || t == "wait_text" || (any && s.isRead())
-                       || (t == "if" && s.check.endsWith("text")));
+                       || (any && s.looksAtPage()));
     m_pick->setText(t == "tab" ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
     m_pick->setToolTip(t == "tab" ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
     m_test->setVisible(any && t != "else" && t != "end_if" && t != "rerun" && t != "stop");
@@ -1200,14 +1207,15 @@ bool LoopsDialog::pickFromScreen()
     if (row < 0)
         return false;
     const LoopStep step = m_loop.steps[row];
-    const auto want = step.type == "tap" ? ScreenPicker::Element : step.type == "tap_at" ? ScreenPicker::Point : step.type == "tap_area" ? ScreenPicker::Area : step.type == "tap_element" ? ScreenPicker::Id : ScreenPicker::Text;
+    const auto want = step.type == "tap" ? ScreenPicker::Element : step.type == "tap_at" ? ScreenPicker::Point : step.type == "tap_area" ? ScreenPicker::Area : step.isById() ? ScreenPicker::Id : ScreenPicker::Text;
     ScreenPicker dlg(m_manager, phone(), want, this);
     if (dlg.exec() != QDialog::Accepted || m_steps->currentRow() != row)
         return false;
     const QPoint p = dlg.point();
     if (!dlg.id().isEmpty()) {
         LoopStep &s = m_loop.steps[row];
-        s.type = "tap_element";
+        if (!s.isById())
+            s.type = "tap_element";
         s.id = dlg.id();
         s.element = dlg.label();
         refreshStepList();

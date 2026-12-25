@@ -113,7 +113,14 @@ def broadcast(args):
     if "element" in extras and ID != "%.0s":
         if command == "TAP":
             note("tap element " + extras["element"])
-        known = extras["element"] in ("1f0c9a3e", "00aa11bb-2", "5e5e5e5e")
+        if extras["element"] == "cafe0001":  # appears a while after it is first looked for
+            since = read("appears", 0) or time.time()
+            write("appears", since)
+            if time.time() - since < 1.5:
+                return reply("error: there is no element with the id cafe0001")
+        known = extras["element"] in ("cafe0001", "1f0c9a3e", "00aa11bb-2", "5e5e5e5e")
+        if command == "FIND" and known:
+            return reply('540,900 button "Check transaction" area 100,850 to 980,950 (880x100)' + ID % extras["element"])
         return reply("tap at 1,1: 20 ms, no drift" if known else "error: there is no element with the id " + extras["element"])
     if "element" in extras:
         return reply("error: x and y must be screen pixels inside the Chromium window")

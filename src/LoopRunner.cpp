@@ -262,7 +262,7 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
             }
             // What a pop-up can get in the way of.
             static const QStringList kTouches = {"tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "wait_text"};
-            const bool touches = kTouches.contains(step.type) || step.isRead() || (step.type == "if" && step.check.endsWith("text"));
+            const bool touches = kTouches.contains(step.type) || step.isRead() || step.looksAtPage();
             if (touches)
                 closePopups(run);
             QString why;
@@ -763,7 +763,7 @@ LoopRunner::Result LoopRunner::condition(Run &run, const LoopStep &step, QString
     }
     if (step.check == "variable")
         return answer(Variables::compare(values(run).value(step.name.toLower()), step.compare, step.text));
-    return waitFor(run, step.check, step.text, step.seconds, error);
+    return waitFor(run, step.check, step.isById() ? step.id : step.text, step.seconds, error);
 }
 
 LoopRunner::Result LoopRunner::waitFor(Run &run, const QString &check, const QString &text, double seconds,
@@ -772,11 +772,12 @@ LoopRunner::Result LoopRunner::waitFor(Run &run, const QString &check, const QSt
     QElapsedTimer t;
     t.start();
     QString last;
+    const bool byId = check.endsWith("element"), onPage = byId || check.endsWith("text");
     do {
         const auto d = m_manager->get(run.serial);
         if (!d || !d->online())
             return Result::PhoneGone;
-        if (!check.endsWith("text")) {
+        if (!onPage) {
             const Page &p = d->page;
             // A blank page or a local file is not another site.
             if (p.known && (check == "site"       ? LoopStep::isSite(p.url, text)
@@ -789,17 +790,18 @@ LoopRunner::Result LoopRunner::waitFor(Run &run, const QString &check, const QSt
             last = !p.known ? "Chromium is not connected" : "the address is still " + p.url.left(200);
         } else {
             int status = 0;
-            const QJsonObject r = m_manager->touch(run.serial, "find", {{"text", text}}, "loop", &status);
+            const QJsonObject r = m_manager->touch(run.serial, "find", {{byId ? "element" : "text", text}}, "loop", &status);
             const QJsonArray found = r.value("elements").toArray();
             // Things like closed menus are in the page too, but not shown.
             const bool shown = !found.isEmpty() && found.first().toObject().value("state").toString() != "hidden";
-            // Other errors, such as Chromium being closed, say nothing about the text.
-            const bool absent = !shown && (!found.isEmpty() || r.value("error").toString().endsWith("was not found"));
-            if (check == "text" ? shown : absent)
+            // Other errors, such as Chromium being closed, say nothing about it.
+            const QString why = r.value("error").toString();
+            const bool absent = !shown && (!found.isEmpty() || why.endsWith("was not found") || why.startsWith("there is no element with"));
+            if (check.startsWith("not_") ? absent : shown)
                 return Result::Ok;
             last = found.isEmpty() ? r.value("error").toString() : QString("it is on the page, but hidden");
         }
-    } while (sleep(run, check.endsWith("text") ? kPollMs : 100) && t.elapsed() < seconds * 1000);
+    } while (sleep(run, onPage ? kPollMs : 100) && t.elapsed() < seconds * 1000);
     *error = QString("gave up after %1 s, %2").arg(seconds).arg(last);
     return Result::Failed;
 }

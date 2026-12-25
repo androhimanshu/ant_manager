@@ -16,7 +16,7 @@
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "key", "wait", "wait_page", "wait_text",
                                       "command", "sound", "set", "store_ip", "tab", "rerun", "loop",
                                       "wait_battery", "stop", "if", "else", "end_if"};
-const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
+const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text", "element", "not_element",
                                        "front", "failed", "round", "time", "command", "variable", "battery"};
 const QStringList LoopStep::kSources = {"text", "add", "list", "command", "page"};
 const QStringList LoopStep::kTabBy = {"text", "number"};
@@ -172,6 +172,9 @@ QString LoopStep::describe(bool showTyped) const
             };
             return "If " + (name.isEmpty() ? QString("a variable") : name) + how.value(compare, " ? ") + q;
         }
+        if (isById())
+            return "If the " + (element.isEmpty() ? QString("element") : element) + (id.isEmpty() ? QString() : " with ID " + id)
+                   + (check == "element" ? " is on the page" : " isn't on the page");
         if (check == "command")
             return showTyped ? "If this succeeds: " + q.mid(1, q.size() - 2) : QString("If a command succeeds");
         static const QHash<QString, QString> words = {
@@ -278,9 +281,9 @@ QString LoopStep::problem(bool isExpanded) const
         return "from must be one of " + kTabBy.join(", ");
     if ((type == "tap" || type == "tab") && (index < 1 || index > 1000))
         return "the match or number must be 1 to 1000";
-    if (type == "tap_element" && id.isEmpty())
+    if (isById() && id.isEmpty())
         return "choose the element on the screen";
-    if (type == "tap_element" && (!Touch::isElementId(id) || element.size() > 200))
+    if (isById() && (!Touch::isElementId(id) || element.size() > 200))
         return "the ID is wrong, it should look like 1f0c9a3e";
     if (type == "tap_area" && (width < 1 || height < 1))
         return "choose the area on the screen";
@@ -331,7 +334,7 @@ QJsonObject LoopStep::toJson() const
         o["x"] = x;
         o["y"] = y;
     }
-    if (type == "tap_element") {
+    if (isById()) {
         o["id"] = id;
         if (!element.isEmpty())
             o["element"] = element;

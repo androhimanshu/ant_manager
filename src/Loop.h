@@ -14,7 +14,7 @@ struct LoopStep {
     // open, tap, tap_at, tap_area, tap_element, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop,
     // wait_battery, stop, if, else, end_if
     static const QStringList kTypes;
-    // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command,
+    // site, not_site, page, not_page, title, text, not_text, element, not_element, front, failed, round, time, command,
     // variable, battery
     static const QStringList kChecks;
     // text, add, list, command, page: where set gets the value from
@@ -28,8 +28,8 @@ struct LoopStep {
     int x = 0, y = 0;         // tap_at. tap_area: its left top corner
     int width = 0, height = 0;  // tap_area
     QString element;          // tap_area: the kind of element that has to be there, such as button. Empty = any.
-                              // tap_element: what it was when it was chosen, for people
-    QString id;               // tap_element: the id that Chromium gives it
+                              // tap_element, if element: what it was when it was chosen, for people
+    QString id;               // tap_element, if element: the id that Chromium gives it
     QString direction = "up"; // swipe
     int count = 1;            // swipe, sound. rerun: at most how often in a run
     QString key = "back";     // key: back or enter
@@ -51,10 +51,14 @@ struct LoopStep {
     // Whether the time is in text such as "09:00-17:30" or "22:00-06:00".
     static bool isTime(const QTime &time, const QString &text, bool *valid = nullptr);
     // What an if has: some checks have no text, or an answer without waiting.
-    bool checkHasText() const { return check != "front" && check != "failed"; }
+    bool checkHasText() const { return check != "front" && check != "failed" && !check.endsWith("element"); }
     bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable" && check != "battery"; }
     // set: reads its value from the page. The text is what is in front of it there.
     bool isRead() const { return type == "set" && from == "page"; }
+    // Is about the element with an id.
+    bool isById() const { return type == "tap_element" || (type == "if" && check.endsWith("element")); }
+    // An if that looks for something on the page itself, not only its address or title.
+    bool looksAtPage() const { return type == "if" && (check.endsWith("text") || check.endsWith("element")); }
     // The longest time limit that makes sense for this step.
     int maxSeconds() const { return type == "wait_battery" ? 6 * 3600 : 3600; }
     // Of a battery, such as "20" or "20%". 0 if it isn't 1 to 100.

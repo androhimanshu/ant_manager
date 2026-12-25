@@ -470,6 +470,22 @@ void WindowTest::pickId()
     QVERIFY(m_steps->item(0)->text().endsWith("1f0c9a3e"));
 }
 
+void WindowTest::ifId()
+{
+    add("If an element ID appears");
+    QCOMPARE(m_steps->count(), 3);
+    m_steps->setCurrentRow(0);
+    QVERIFY(m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        clickPhone(s, {700, 1250});
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QCOMPARE(m_steps->count(), 3);  // still an If
+    QCOMPARE(m_steps->item(0)->text(), QString("If the button without a text with ID 00aa11bb-2 is on the page"));
+    QVERIFY(!m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());
+}
+
 void WindowTest::pickArea()
 {
     // A tap on something without a text becomes this step.

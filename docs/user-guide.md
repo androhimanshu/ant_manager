@@ -296,6 +296,8 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | The title has | The text is in the title of the page |
 | The page shows | The text is on the page, on or off screen |
 | The page doesn't show | The text isn't on the page, or is gone, such as "Loading" |
+| An element ID is on the page | The element with this [ID](#loops) is on the page, on or off screen. **PICK FROM SCREEN** fills in the ID. |
+| An element ID isn't on the page | The element isn't on the page, or is gone. If its text changed, it has another ID and counts as gone. |
 | Chromium is in front | Chromium is what the phone shows |
 | The step before failed | The last step failed, and is set to **Skip the step** |
 | The round is | It is one of the rounds, such as `1`, `4-6` or `every 10`. Separate several with commas. |
@@ -303,6 +305,17 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | A command succeeds | A [command](#commands) ends with exit code 0 |
 | The battery is below | The phone's battery has less than this percentage. If the level is unknown, the answer is no. |
 | A variable | A [variable](#variables) compares to a value in the way you choose, such as **is at least** `5` |
+
+**ADD STEP → If an element ID appears** sets up the If for reacting to one certain element, also one without a text. For example, to close a banner only when it is there:
+
+```text
+3.  If the button "Close" with ID 1f0c9a3e is on the page
+4.        Tap the button "Close" with ID 1f0c9a3e
+5.  Else
+6.  End if
+```
+
+To pick the element, it has to be on the phone's page at that moment. **Wait up to** is how long the If waits for it to appear. This needs a Chromium build with element IDs; with an older one, neither condition is ever true.
 
 To need two conditions at once, put an If inside another If.
 

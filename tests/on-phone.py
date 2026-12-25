@@ -278,6 +278,13 @@ class Phone:
         self.save("Ids", steps + variable_is("now", "is", "{n}"))
         rounds, doing = self.run("Ids", 2)
         self.check("tapping by id arrives", len(rounds) == 2 and all(r[6] == "yes" for r in rounds), (rounds, doing))
+        # "Your name" is there, and the other id never is.
+        def if_id(check, i):
+            return [{"type": "if", "check": check, "id": i, "seconds": 2}, {"type": "wait", "seconds": 0}, {"type": "else"}, {"type": "end_if"}]
+        self.save("Ids", if_id("element", by_name["Your name"]) + if_id("not_element", by_name["Your name"])
+                  + if_id("element", "deadbeef") + if_id("not_element", "deadbeef"))
+        rounds, doing = self.run("Ids", 1)
+        self.check("If finds out whether an id is there", bool(rounds) and rounds[0][::4] == ["yes", "no", "no", "yes"], (rounds, doing))
         self.save("Ids", [{"type": "tap_element", "id": "deadbeef"}])
         doing = self.run("Ids", 1)[1]
         self.check("an id that isn't there fails", "no element with the id" in doing, doing)
