@@ -4,6 +4,7 @@
 #include "../LoopRunner.h"
 #include "SoundPicker.h"
 #include "StepDelegate.h"
+#include "StepList.h"
 #include "Theme.h"
 #include "Widgets.h"
 
@@ -13,7 +14,6 @@
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QDropEvent>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -32,8 +32,6 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-#include <functional>
-
 using namespace Theme;
 
 static const struct { const char *type, *name; } kTypeNames[] = {
@@ -45,37 +43,6 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"sound", "Play a sound"},        {"set", "Set a variable"},
     {"store_ip", "Store IP"},         {"tab", "Switch to a tab"},
     {"rerun", "Rerun the loop"},
-};
-
-// Its rows can be dragged. It only reports where to, as the loop decides what moves.
-class StepList : public QListWidget
-{
-public:
-    std::function<void(int from, int to)> onMove;  // to: the row it goes above
-
-    StepList()
-    {
-        setDragDropMode(QAbstractItemView::InternalMove);
-        setDefaultDropAction(Qt::MoveAction);
-    }
-
-protected:
-    void dropEvent(QDropEvent *e) override
-    {
-        const int from = currentRow();
-        const QModelIndex at = indexAt(e->position().toPoint());
-        int to = at.isValid() ? at.row() : count();
-        if (at.isValid() && e->position().y() > visualRect(at).center().y())
-            ++to;
-        // Not a move for Qt, which would then remove the row itself.
-        e->setDropAction(Qt::IgnoreAction);
-        e->accept();
-        stopAutoScroll();
-        setState(NoState);
-        viewport()->update();
-        if (e->source() == this && from >= 0)
-            QTimer::singleShot(0, this, [this, from, to] { onMove(from, to); });  // once the drag has ended
-    }
 };
 
 static QPushButton *button(const QString &text, const QString &tip)
@@ -201,6 +168,7 @@ QWidget *LoopsDialog::buildSteps()
     });
 
     auto *list = new StepList;
+    list->span = [this](int row) { return movedWith(row); };
     list->onMove = [this](int from, int to) { moveSteps(from, to); };
     m_steps = list;
     m_steps->setObjectName("steps");
@@ -648,12 +616,17 @@ void LoopsDialog::moveStep(int by)
     setDirty(true);
 }
 
+// An If takes along what is in it. Its Else and End if move alone, to change what that is.
+QPair<int, int> LoopsDialog::movedWith(int row) const
+{
+    return m_loop.steps[row].type == "if" ? m_loop.span(row) : QPair<int, int>(row, 1);
+}
+
 void LoopsDialog::moveSteps(int row, int to)
 {
     if (row < 0 || row >= m_loop.steps.size())
         return;
-    // An If takes along what is in it. Its Else and End if move alone, to change what that is.
-    const auto [first, count] = m_loop.steps[row].type == "if" ? m_loop.span(row) : QPair<int, int>(row, 1);
+    const auto [first, count] = movedWith(row);
     if (to >= first && to <= first + count)
         return;
     const QList<LoopStep> moved = m_loop.steps.mid(first, count);

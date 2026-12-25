@@ -50,6 +50,7 @@ private:
 
     void addStep(const QString &kind);
     void moveStep(int by);
+    QPair<int, int> movedWith(int row) const;  // the steps that dragging this one moves
     void moveSteps(int row, int to);  // the step or the whole If to before row to
     void duplicateStep();
     void removeStep();

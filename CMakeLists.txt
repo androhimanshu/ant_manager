@@ -37,6 +37,7 @@ add_executable(ant-manager
   src/ui/SoundPicker.h src/ui/SoundPicker.cpp
   src/ui/IpHistoryDialog.h src/ui/IpHistoryDialog.cpp
   src/ui/StepDelegate.h src/ui/StepDelegate.cpp
+  src/ui/StepList.h src/ui/StepList.cpp
   src/ui/MainWindow.h src/ui/MainWindow.cpp
   resources/resources.qrc
 )
