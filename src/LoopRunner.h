@@ -48,6 +48,7 @@ private:
 
     void execute(const std::shared_ptr<Run> &run);
     Result runStep(Run &run, const LoopStep &step, QString *error);
+    Result switchTab(Run &run, const LoopStep &step, QString *error);
     Result storeIp(Run &run, QString *error);
     Result set(Run &run, const LoopStep &step, QString *error);
     Variables::Map values(const Run &run) const;  // all, with the built-in ones

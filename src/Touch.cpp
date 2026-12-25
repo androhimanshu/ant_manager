@@ -7,7 +7,7 @@
 
 namespace Touch {
 
-const QStringList kCommands = {"list", "find", "at", "tap", "swipe", "type"};
+const QStringList kCommands = {"list", "find", "at", "tap", "swipe", "type", "tabs", "tab"};
 
 // Typing takes 210 ms per character, and the phone is reserved meanwhile.
 static constexpr int kMaxText = 500;
@@ -17,7 +17,7 @@ static constexpr int kTimeoutMs = 65000;
 
 bool isInput(const QString &command)
 {
-    return command == "tap" || command == "swipe" || command == "type";
+    return command == "tap" || command == "swipe" || command == "type" || command == "tab";
 }
 
 // Quotes text for the phone's shell. Without this, text from an API request
@@ -38,7 +38,8 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
 
     QString cmd = "am broadcast -a org.chromium.chrome.browser." + command.toUpper();
     const QString text = params.value("text");
-    const bool usesText = command == "find" || command == "type" || (command == "tap" && !text.isEmpty());
+    const bool usesText = command == "find" || command == "type"
+                          || ((command == "tap" || command == "tab") && !text.isEmpty());
 
     if (usesText) {
         if (text.isEmpty())
@@ -63,6 +64,13 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
             return fail(command == "tap" ? "text, or x and y in screen pixels, is required"
                                          : "x and y in screen pixels are required");
         cmd += QString(" --ei x %1 --ei y %2").arg(x).arg(y);
+    } else if (command == "tab") {
+        const QString by = params.contains("id") ? "id" : "number";
+        bool ok = false;
+        const int value = params.value(by).toInt(&ok);
+        if (!ok || value < (by == "id" ? 0 : 1))
+            return fail("text, number (1 or more) or id is required");
+        cmd += QString(" --ei %1 %2").arg(by).arg(value);
     } else if (command == "swipe") {
         const QString direction = params.value("direction").toLower();
         if (direction != "up" && direction != "down")
@@ -92,7 +100,7 @@ Reply parseReply(const QString &output)
     r.text = output.mid(start + 8, end - start - 8);
     if (r.text.startsWith("error: ")) {
         r.text = r.text.mid(7);
-        r.notReady = r.text.startsWith("Chromium is n") || r.text.startsWith("the previous command")
+        r.notReady = r.text.startsWith("Chromium is ") || r.text.startsWith("the previous command")
                      || r.text.contains("not loaded") || r.text.startsWith("the Chromium window");
         return r;
     }

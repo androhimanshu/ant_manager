@@ -297,6 +297,8 @@ These work only with the custom Chromium build that has touch commands, while it
 | `tap` | `text`, optional `index`; or `x`, `y` | Taps an element, scrolling to it if needed, or a point |
 | `swipe` | `direction`: `up` or `down` | Swipes once. `up` moves further down the page. |
 | `type` | `text` | Types into the text box that has the focus |
+| `tabs` | | Lists the open tabs in `tabs`, each with `number`, `id`, `title`, `url` and `current` |
+| `tab` | `text`, optional `index`; or `number`; or `id` | Switches to the tab whose address or title has the text, or to the one with that place or id |
 
 `index` picks one of several matches and starts at 1. Coordinates are screen pixels. `text` can have up to 500 characters on one line. Send it in the body, so it doesn't end up in logs.
 

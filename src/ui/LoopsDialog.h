@@ -50,6 +50,8 @@ private:
 
     void addStep(const QString &kind);
     void moveStep(int by);
+    void moveSteps(int row, int to);  // the step or the whole If to before row to
+    void duplicateStep();
     void removeStep();
     void selectStep(int row);
     void showStep();
@@ -60,6 +62,7 @@ private:
     void fillVariableMenu();
     void pick();
     void choose(const QJsonArray &elements);
+    void chooseTab(const QJsonArray &tabs);
     void findIndex(const QString &text, int x, int y, int index);
     void run(const Loop &loop, const Variables::Map &variables = {});
     void updateRun();
@@ -84,11 +87,11 @@ private:
     QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;
-    QComboBox *m_type, *m_check, *m_from, *m_compare, *m_direction, *m_key, *m_onFail, *m_phone;
+    QComboBox *m_type, *m_check, *m_from, *m_compare, *m_tabBy, *m_direction, *m_key, *m_onFail, *m_phone;
     SoundPicker *m_sound;
     QFormLayout *m_form;
     QLabel *m_message, *m_state, *m_doing, *m_info, *m_empty, *m_values;
     QProgressBar *m_progress;
     QTimer *m_clock;
-    QPushButton *m_save, *m_pick, *m_insert, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete;
+    QPushButton *m_save, *m_pick, *m_insert, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete, *m_duplicate;
 };

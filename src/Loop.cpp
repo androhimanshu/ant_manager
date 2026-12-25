@@ -13,10 +13,11 @@
 #include <QUrl>
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
-                                      "command", "sound", "set", "store_ip", "if", "else", "end_if"};
+                                      "command", "sound", "set", "store_ip", "tab", "rerun", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
                                        "front", "failed", "round", "time", "command", "variable"};
 const QStringList LoopStep::kSources = {"text", "add", "list", "command"};
+const QStringList LoopStep::kTabBy = {"text", "number"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
 
 static constexpr int kMaxText = 500;     // see Touch.cpp
@@ -116,6 +117,12 @@ QString LoopStep::describe(bool showTyped) const
         return "Play " + Sound::name(text) + (count > 1 ? QString(" %1 times").arg(count) : QString());
     if (type == "key")
         return key == "enter" ? "Press Enter" : "Press Back";
+    if (type == "rerun")
+        return count == 1 ? QString("Rerun the loop, once") : QString("Rerun the loop, up to %1 times").arg(count);
+    if (isTabNumber())
+        return QString("Switch to tab %1").arg(index);
+    if (type == "tab")
+        return "Switch to the tab with " + q + (index > 1 ? QString(" (match %1)").arg(index) : QString());
     if (type == "store_ip")
         return "Store the public IP";
     if (type == "wait")
@@ -159,7 +166,7 @@ QString LoopStep::describe(bool showTyped) const
 
 QStringList LoopStep::variables() const
 {
-    return isCommand() || type == "sound" ? QStringList() : Variables::used(text);
+    return isCommand() || type == "sound" || isTabNumber() ? QStringList() : Variables::used(text);
 }
 
 LoopStep LoopStep::expanded(const Variables::Map &values, int round) const
@@ -197,7 +204,8 @@ QString LoopStep::problem(bool isExpanded) const
             return "the address must start with https:// or http://";
     }
     if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || (type == "if" && checkHasText()) || type == "command" || type == "set") {
+        || (type == "if" && checkHasText()) || type == "command" || type == "set"
+        || (type == "tab" && !isTabNumber())) {
         const bool mayBeEmpty = (type == "if" && check == "variable") || (type == "set" && from == "text")
                                 || (type == "set" && from == "list" && isExpanded);
         if (mayBeEmpty)
@@ -239,8 +247,10 @@ QString LoopStep::problem(bool isExpanded) const
             if (siteOf(site).isEmpty())
                 return "\"" + site.left(60) + "\" does not look like example.com";
     }
-    if (type == "tap" && (index < 1 || index > 1000))
-        return "the match must be 1 or more";
+    if (type == "tab" && !kTabBy.contains(from))
+        return "from must be one of " + kTabBy.join(", ");
+    if ((type == "tap" || type == "tab") && (index < 1 || index > 1000))
+        return "the match or number must be 1 to 1000";
     if (type == "tap_at" && (x < 0 || y < 0))
         return "coordinates can't be negative";
     if (type == "swipe" && direction != "up" && direction != "down")
@@ -252,11 +262,13 @@ QString LoopStep::problem(bool isExpanded) const
         if (count < 1 || count > 100)
             return "the number of times must be 1 to 100";
     }
+    if (type == "rerun" && (count < 1 || count > Loop::kMaxRounds))
+        return QString("the number of reruns must be 1 to %1").arg(Loop::kMaxRounds);
     if (type == "swipe" && (count < 1 || count > 100))
         return "the number of swipes must be 1 to 100";
     if (type == "key" && key != "back" && key != "enter")
         return "the key must be back or enter";
-    if ((type == "wait" || type == "open" || type == "if" || isCommand() || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
+    if ((type == "wait" || type == "open" || type == "tab" || type == "if" || isCommand() || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
         return QString("the time must be 0 to %1 seconds").arg(kMaxSeconds);
     return {};
 }
@@ -265,17 +277,18 @@ QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
     if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set")
+        || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set"
+        || (type == "tab" && !isTabNumber()))
         o["text"] = text;
     if (type == "if")
         o["check"] = check;
     if (type == "set" || (type == "if" && check == "variable"))
         o["name"] = name;
-    if (type == "set")
+    if (type == "set" || type == "tab")
         o["from"] = from;
     if (type == "if" && check == "variable")
         o["compare"] = compare;
-    if (type == "tap" && index != 1)
+    if ((type == "tap" && index != 1) || type == "tab")
         o["index"] = index;
     if (type == "tap_at") {
         o["x"] = x;
@@ -285,11 +298,11 @@ QJsonObject LoopStep::toJson() const
         o["direction"] = direction;
         o["count"] = count;
     }
-    if (type == "sound")
+    if (type == "sound" || type == "rerun")
         o["count"] = count;
     if (type == "key")
         o["key"] = key;
-    if (type == "wait" || type == "open" || (type == "if" && checkWaits()) || isCommand()
+    if (type == "wait" || type == "open" || type == "tab" || (type == "if" && checkWaits()) || isCommand()
         || type.startsWith("wait_"))
         o["seconds"] = seconds;
     if (onFail != "stop" && !isBlock())
@@ -355,6 +368,14 @@ QList<Loop::Block> Loop::blocks() const
     for (int i : open)
         list[i].problem = "its End if is missing";
     return list;
+}
+
+QPair<int, int> Loop::span(int row) const
+{
+    const QList<int> parts = blocks()[row].parts;
+    if (parts.size() < 2)
+        return {row, 1};
+    return {parts.first(), parts.last() - parts.first() + 1};
 }
 
 QStringList Loop::variables() const

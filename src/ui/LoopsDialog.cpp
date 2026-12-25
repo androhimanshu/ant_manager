@@ -13,6 +13,7 @@
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QDropEvent>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -23,11 +24,15 @@
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalBlocker>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <functional>
 
 using namespace Theme;
 
@@ -38,7 +43,39 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"wait", "Wait"},                  {"wait_page", "Wait for a page"},
     {"wait_text", "Wait for text"},   {"command", "Run a command"},
     {"sound", "Play a sound"},        {"set", "Set a variable"},
-    {"store_ip", "Store IP"},
+    {"store_ip", "Store IP"},         {"tab", "Switch to a tab"},
+    {"rerun", "Rerun the loop"},
+};
+
+// Its rows can be dragged. It only reports where to, as the loop decides what moves.
+class StepList : public QListWidget
+{
+public:
+    std::function<void(int from, int to)> onMove;  // to: the row it goes above
+
+    StepList()
+    {
+        setDragDropMode(QAbstractItemView::InternalMove);
+        setDefaultDropAction(Qt::MoveAction);
+    }
+
+protected:
+    void dropEvent(QDropEvent *e) override
+    {
+        const int from = currentRow();
+        const QModelIndex at = indexAt(e->position().toPoint());
+        int to = at.isValid() ? at.row() : count();
+        if (at.isValid() && e->position().y() > visualRect(at).center().y())
+            ++to;
+        // Not a move for Qt, which would then remove the row itself.
+        e->setDropAction(Qt::IgnoreAction);
+        e->accept();
+        stopAutoScroll();
+        setState(NoState);
+        viewport()->update();
+        if (e->source() == this && from >= 0)
+            QTimer::singleShot(0, this, [this, from, to] { onMove(from, to); });  // once the drag has ended
+    }
 };
 
 static QPushButton *button(const QString &text, const QString &tip)
@@ -163,7 +200,9 @@ QWidget *LoopsDialog::buildSteps()
         setDirty(true);
     });
 
-    m_steps = new QListWidget;
+    auto *list = new StepList;
+    list->onMove = [this](int from, int to) { moveSteps(from, to); };
+    m_steps = list;
     m_steps->setObjectName("steps");
     m_steps->setItemDelegate(new StepDelegate(m_steps));
     m_steps->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -185,15 +224,21 @@ QWidget *LoopsDialog::buildSteps()
     menu->addAction("If / else", this, [this] { addStep("if"); });
     menu->addAction("If the site is not in a list", this, [this] { addStep("if_not_site"); });
     add->setMenu(menu);
-    m_up = button("UP", "Move the step up");
-    m_down = button("DOWN", "Move the step down");
+    m_duplicate = button("DUPLICATE", "Add a copy below (Ctrl+D). An If is copied with everything in it.");
+    m_up = button("UP", "Move the step up (Alt+Up). You can also drag steps.");
+    m_down = button("DOWN", "Move the step down (Alt+Down). You can also drag steps.");
     m_remove = button("REMOVE", "Remove the step");
+    connect(m_duplicate, &QPushButton::clicked, this, &LoopsDialog::duplicateStep);
+    const std::pair<QKeySequence, QPushButton *> keys[] = {
+        {Qt::CTRL | Qt::Key_D, m_duplicate}, {Qt::ALT | Qt::Key_Up, m_up}, {Qt::ALT | Qt::Key_Down, m_down}};
+    for (const auto &[key, b] : keys)
+        connect(new QShortcut(key, m_steps, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, b, &QPushButton::click);
     connect(m_up, &QPushButton::clicked, this, [this] { moveStep(-1); });
     connect(m_down, &QPushButton::clicked, this, [this] { moveStep(1); });
     connect(m_remove, &QPushButton::clicked, this, &LoopsDialog::removeStep);
     row->addWidget(add);
     row->addStretch();
-    for (QPushButton *b : {m_up, m_down, m_remove})
+    for (QPushButton *b : {m_duplicate, m_up, m_down, m_remove})
         row->addWidget(b);
     lay->addLayout(row);
     return w;
@@ -238,6 +283,9 @@ QWidget *LoopsDialog::buildStepForm()
     m_from->addItem("Its value plus a number", "add");
     m_from->addItem("The next of a list", "list");
     m_from->addItem("The output of a command", "command");
+    m_tabBy = new QComboBox;
+    m_tabBy->addItem("Address or title", "text");
+    m_tabBy->addItem("Its number", "number");
     m_compare = new QComboBox;
     const std::pair<const char *, const char *> comparisons[] = {
         {"is", "is"},          {"is not", "not"},        {"is less than", "less"}, {"is more than", "more"},
@@ -274,6 +322,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_form->addRow("Variable", m_variable);
     m_form->addRow("Set to", m_from);
     m_form->addRow("Condition", m_compare);
+    m_form->addRow("Find by", m_tabBy);
     m_form->addRow("Text", m_text);
     m_sound = new SoundPicker(false);
     m_form->addRow("Sound", m_sound);
@@ -287,7 +336,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_form->addRow("If it fails", m_onFail);
     lay->addLayout(m_form);
 
-    for (QComboBox *c : {m_type, m_check, m_from})  // they decide which fields there are
+    for (QComboBox *c : {m_type, m_check, m_from, m_tabBy})  // they decide which fields there are
         connect(c, &QComboBox::currentIndexChanged, this, [this] {
             if (m_loading)
                 return;
@@ -526,6 +575,7 @@ void LoopsDialog::refreshStepList()
     for (int i = 0; i < m_loop.steps.size(); ++i) {
         const LoopStep &s = m_loop.steps[i];
         auto *item = new QListWidgetItem(s.describe(true), m_steps);
+        item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);  // only between them
         item->setData(StepDelegate::DepthRole, blocks[i].depth);
         item->setData(StepDelegate::BlockRole, s.isBlock());
         const QString problem = !s.problem().isEmpty()         ? s.problem()
@@ -598,6 +648,43 @@ void LoopsDialog::moveStep(int by)
     setDirty(true);
 }
 
+void LoopsDialog::moveSteps(int row, int to)
+{
+    if (row < 0 || row >= m_loop.steps.size())
+        return;
+    // An If takes along what is in it. Its Else and End if move alone, to change what that is.
+    const auto [first, count] = m_loop.steps[row].type == "if" ? m_loop.span(row) : QPair<int, int>(row, 1);
+    if (to >= first && to <= first + count)
+        return;
+    const QList<LoopStep> moved = m_loop.steps.mid(first, count);
+    m_loop.steps.remove(first, count);
+    if (to > first)
+        to -= count;
+    for (int i = 0; i < count; ++i)
+        m_loop.steps.insert(to + i, moved[i]);
+    refreshStepList();
+    selectStep(to);
+    setDirty(true);
+}
+
+void LoopsDialog::duplicateStep()
+{
+    const int row = m_steps->currentRow();
+    if (row < 0)
+        return;
+    const auto [first, count] = m_loop.span(row);
+    if (m_loop.steps.size() + count > Loop::kMaxSteps)
+        return message(QString("A loop can have up to %1 steps.").arg(Loop::kMaxSteps), false);
+    if (count == 1 && m_loop.steps[row].isBlock())
+        return message("This part of an If can't be duplicated on its own.", false);
+    const QList<LoopStep> copy = m_loop.steps.mid(first, count);
+    for (int i = 0; i < count; ++i)
+        m_loop.steps.insert(first + count + i, copy[i]);
+    refreshStepList();
+    selectStep(first + count);
+    setDirty(true);
+}
+
 void LoopsDialog::removeStep()
 {
     const int row = m_steps->currentRow();
@@ -623,7 +710,8 @@ void LoopsDialog::showStep()
     m_type->setCurrentIndex(m_type->findData(s.type));
     m_check->setCurrentIndex(m_check->findData(s.check));
     m_variable->setText(s.name);
-    m_from->setCurrentIndex(m_from->findData(s.from));
+    m_from->setCurrentIndex(qMax(0, m_from->findData(s.from)));
+    m_tabBy->setCurrentIndex(qMax(0, m_tabBy->findData(s.from)));
     m_compare->setCurrentIndex(m_compare->findData(s.compare));
     m_text->setText(s.type == "sound" ? QString() : s.text);
     m_sound->setValue(s.type == "sound" ? s.text : QString("chime"));
@@ -631,6 +719,7 @@ void LoopsDialog::showStep()
     m_x->setValue(s.x);
     m_y->setValue(s.y);
     m_direction->setCurrentIndex(m_direction->findData(s.direction));
+    m_count->setRange(1, s.type == "rerun" ? Loop::kMaxRounds : 100);
     m_count->setValue(s.count);
     m_key->setCurrentIndex(m_key->findData(s.key));
     m_seconds->setValue(s.seconds);
@@ -639,7 +728,7 @@ void LoopsDialog::showStep()
 
     const QString t = any ? s.type : QString();
     const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
-                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set";
+                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || (t == "tab" && !s.isTabNumber());
     const bool compares = t == "if" && s.check == "variable";
     m_form->setRowVisible(m_type, any && !s.isBlock());
     m_form->setRowVisible(m_check, t == "if");
@@ -648,24 +737,37 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_compare, compares);
     m_form->setRowVisible(m_text, text);
     m_insert->setVisible(text);
-    m_form->setRowVisible(m_index, t == "tap");
+    m_form->setRowVisible(m_tabBy, t == "tab");
+    m_form->setRowVisible(m_index, t == "tap" || t == "tab");
+    if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_index)))
+        l->setText(s.isTabNumber() ? "Number" : "Match");
+    m_index->setToolTip(s.isTabNumber() ? "Its place in the tab overview. It changes when tabs are opened, closed or moved."
+                        : t == "tab"    ? "If several tabs have this text: which one"
+                                        : "If several things on the page have this text: which one");
     m_form->setRowVisible(m_x, t == "tap_at");
     m_form->setRowVisible(m_y, t == "tap_at");
     m_form->setRowVisible(m_direction, t == "swipe");
     m_form->setRowVisible(m_sound, t == "sound");
-    m_form->setRowVisible(m_count, t == "swipe" || t == "sound");
+    m_form->setRowVisible(m_count, t == "swipe" || t == "sound" || t == "rerun");
+    if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_count)))
+        l->setText(t == "rerun" ? "At most" : "Times");
+    m_count->setToolTip(t == "rerun" ? "How often this step can rerun the loop. After that, the loop goes on with the next step."
+                                     : QString());
     m_form->setRowVisible(m_key, t == "key");
-    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || (t == "if" && s.checkWaits()) || (any && s.isCommand()) || t.startsWith("wait_"));
-    m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait");
+    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t == "tab" || (t == "if" && s.checkWaits()) || (any && s.isCommand()) || t.startsWith("wait_"));
+    m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait" && t != "rerun");
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
-    m_pick->setVisible(t == "tap" || t == "tap_at");
-    m_test->setVisible(any && t != "else" && t != "end_if");
+    m_pick->setVisible(t == "tap" || t == "tap_at" || t == "tab");
+    m_pick->setText(t == "tab" ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
+    m_pick->setToolTip(t == "tab" ? "Choose from the tabs that are open now" : "Choose from what the phone shows now");
+    m_test->setVisible(any && t != "else" && t != "end_if" && t != "rerun");
     m_remove->setToolTip(s.isBlock() ? "Remove the If, Else and End if, but keep the steps in between" : "Remove the step");
     m_up->setEnabled(any && row > 0);
     m_down->setEnabled(any && row < m_loop.steps.size() - 1);
     m_remove->setEnabled(any);
+    m_duplicate->setEnabled(any);
 }
 
 void LoopsDialog::labelText(const LoopStep &s)
@@ -680,6 +782,9 @@ void LoopsDialog::labelText(const LoopStep &s)
         label = "Sites";
         example = "example.com, example.org";
         tip = "One or more sites, separated by commas. Parts such as m.example.com are included.";
+    } else if (what == "tab") {
+        example = "example.com";
+        tip = "A part of the address or title of the tab";
     } else if (what == "variable") {
         label = "Value";
         example = "5";
@@ -723,7 +828,7 @@ void LoopsDialog::readStep()
         s.type = m_type->currentData().toString();
     s.check = m_check->currentData().toString();
     s.name = m_variable->text().trimmed();
-    s.from = m_from->currentData().toString();
+    s.from = (s.type == "tab" ? m_tabBy : m_from)->currentData().toString();
     s.compare = m_compare->currentData().toString();
     labelText(s);
     s.text = s.type == "sound" ? m_sound->value() : m_text->text();
@@ -731,7 +836,7 @@ void LoopsDialog::readStep()
     s.x = m_x->value();
     s.y = m_y->value();
     s.direction = m_direction->currentData().toString();
-    s.count = m_count->value();
+    s.count = s.type == "rerun" ? m_count->value() : qMin(m_count->value(), 100);
     s.key = m_key->currentData().toString();
     s.seconds = m_seconds->value();
     s.onFail = m_onFail->currentData().toString();
@@ -767,16 +872,18 @@ void LoopsDialog::pick()
 {
     if (m_picking || phone().isEmpty())
         return message("Connect a phone first.", false);
+    const int row = m_steps->currentRow();
+    const bool tabs = row >= 0 && m_loop.steps[row].type == "tab";
     m_picking = true;
     updateRun();
-    message("Reading the screen…", true);
-    m_manager->touchAsync(phone(), "list", {{"all", "1"}}, this, [this](const QJsonObject &r) {
+    message(tabs ? "Reading the tabs…" : "Reading the screen…", true);
+    m_manager->touchAsync(phone(), tabs ? "tabs" : "list", {{"all", "1"}}, this, [this, tabs](const QJsonObject &r) {
         m_picking = false;
         updateRun();
         if (!r.value("ok").toBool())
             return message(r.value("error").toString(), false);
         message({}, true);
-        choose(r.value("elements").toArray());
+        tabs ? chooseTab(r.value("tabs").toArray()) : choose(r.value("elements").toArray());
     });
 }
 
@@ -825,6 +932,50 @@ void LoopsDialog::choose(const QJsonArray &elements)
     m_index->setValue(1);
     readStep();
     findIndex(text, x, y, 1);
+}
+
+void LoopsDialog::chooseTab(const QJsonArray &tabs)
+{
+    const int row = m_steps->currentRow();
+    if (row < 0 || m_loop.steps[row].type != "tab")
+        return;
+    QDialog dlg(this);
+    dlg.setWindowTitle("Pick from open tabs");
+    dlg.resize(560, 420);
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *list = new QListWidget;
+    list->setObjectName("elements");
+    for (const auto &v : tabs) {
+        const QJsonObject t = v.toObject();
+        auto *item = new QListWidgetItem(QString("%1  %2\n%3").arg(t.value("number").toInt()).arg(t.value("title").toString(),
+                                                                   t.value("url").toString().left(200)), list);
+        item->setData(Qt::UserRole, t);
+    }
+    lay->addWidget(list);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+    lay->addWidget(bb);
+    if (dlg.exec() != QDialog::Accepted || !list->currentItem())
+        return;
+    const QJsonObject chosen = list->currentItem()->data(Qt::UserRole).toJsonObject();
+    if (m_loop.steps[row].isTabNumber())
+        return m_index->setValue(chosen.value("number").toInt());
+    // Without braces, as those stand for variables. Which of the tabs with this text it is:
+    const QString text = chosen.value("url").toString().section(QRegularExpression("[{}]"), 0, 0);
+    int index = 0;
+    for (const auto &v : tabs) {
+        const QJsonObject t = v.toObject();
+        if (t.value("url").toString().contains(text, Qt::CaseInsensitive)
+            || t.value("title").toString().contains(text, Qt::CaseInsensitive))
+            ++index;
+        if (t.value("number") == chosen.value("number"))
+            break;
+    }
+    m_text->setText(text);
+    m_index->setValue(qMax(1, index));
+    readStep();
 }
 
 // Several things can match the text, so find out which match the chosen one is.

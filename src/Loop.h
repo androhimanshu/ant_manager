@@ -10,26 +10,27 @@
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, if, else, end_if
+    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, if, else, end_if
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command,
     // variable
     static const QStringList kChecks;
     // text, add, list, command: where set gets the value from
     static const QStringList kSources;
+    static const QStringList kTabBy;  // text, number: how tab finds the tab
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
     QString text;             // address, name, typed text, what to wait for, a sound, or a value
-    int index = 1;            // tap: which of several matches
+    int index = 1;            // tap, tab: which of several matches, or tab: its number
     int x = 0, y = 0;         // tap_at
     QString direction = "up"; // swipe
-    int count = 1;            // swipe, sound
+    int count = 1;            // swipe, sound. rerun: at most how often in a run
     QString key = "back";     // key: back or enter
     double seconds = 20;      // wait: how long. open, wait_page, wait_text, command, if: time limit
     QString check = "site";   // if: what to check, one of kChecks
     QString name;             // set, if variable: the name of the variable
-    QString from = "text";    // set: one of kSources
+    QString from = "text";    // set: one of kSources. tab: one of kTabBy
     QString compare = "is";   // if variable: one of Variables::comparisons()
     QString onFail = "stop";
 
@@ -48,6 +49,7 @@ struct LoopStep {
     bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable"; }
     // Commands get variables from their environment instead of in their text, which
     // could then contain other commands.
+    bool isTabNumber() const { return type == "tab" && from == "number"; }
     bool isCommand() const
     {
         return type == "command" || (type == "if" && check == "command") || (type == "set" && from == "command");
@@ -67,6 +69,9 @@ struct LoopStep {
 };
 
 struct Loop {
+    // The rows that belong to the step: from an If to its End if, or just the one.
+    QPair<int, int> span(int row) const;  // first, count
+
     static constexpr int kMaxSteps = 200, kMaxRounds = 100000;
 
     QString name;

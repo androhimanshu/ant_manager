@@ -220,11 +220,21 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Wait for text | Waits until a text is on the page, on or off screen |
 | Run a command | Runs a command on this computer. See [below](#commands). |
 | Play a sound | Plays a [sound](#sounds) on this computer, one or more times, and waits until it ends or a [more important sound](#sounds) replaces it. It plays even when **Beep** is off. |
+| Switch to a tab | Shows another open tab, found by a part of its address or title, or by its number in the tab overview. **PICK FROM OPEN TABS** lists them. |
 | Set a variable | Keeps a value for other steps. See [Variables](#variables). |
 | Store IP | Adds the phone's public IP to the [IP history](#ip-history) |
+| Rerun the loop | Starts the loop again from the first step. See below. |
 | If / else | Runs different steps depending on the page. See below. |
 
+**To rearrange steps,** drag them, or use **UP** and **DOWN** (Alt+Up, Alt+Down). Dragging an **If** takes along everything in it. Its **Else** and **End if** move alone, so that you can change which steps belong to it.
+
+**DUPLICATE** (Ctrl+D) adds a copy of the step below it. For an If, it copies the whole If with the steps in it.
+
+**Rerun the loop** skips the rest of the steps and starts again at round 1, after the pause between rounds. Variables keep their values. **At most** limits how often this step does so in one run; after that, the loop goes on with the next step. Put it in an If to rerun only when something went wrong.
+
 **PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
+
+**Switch to a tab** finds only tabs that are open: the incognito ones if you are in incognito, else the others. Prefer the address, as numbers change when tabs are opened or closed. A tab that wasn't used for a while loads again, so add a **Wait for** step. The next **Open an address** goes back to the loop's own tab first. This step needs a Chromium build with the `TAB` command.
 
 After a tap that loads something, add a **Wait for** step. The next step then starts as soon as the page is ready. Choose a text that isn't on the page before.
 

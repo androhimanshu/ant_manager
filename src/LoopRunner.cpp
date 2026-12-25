@@ -10,6 +10,7 @@
 #include <QProcess>
 #include <QScopeGuard>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QDir>
 #include <QThread>
 
@@ -24,6 +25,7 @@ struct LoopRunner::Run {
     bool lastFailed = false;  // the last step of this round, not counting ifs, was skipped
     Variables::Map variables;
     int tab = -1;  // the tab that the loop opened, if Chromium reports it
+    bool switched = false;  // to another one since then
 };
 
 static constexpr int kRetries = 2;
@@ -169,15 +171,21 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
 {
     const Loop &loop = run->loop;
     QString error;
-    int round = 0, skipped = 0;
+    int round = 0, skipped = 0, reruns = 0;
+    bool rerun = false;  // a step asked to start again from the top
+    QList<int> rerunsOf(loop.steps.size());  // by each step
     const QList<Loop::Block> blocks = loop.blocks();
     QStringList results(loop.steps.size());
     const auto now = [] { return QDateTime::currentDateTime().toString(Qt::ISODateWithMs); };
-    while (!run->stop && error.isEmpty() && (loop.rounds == 0 || round < loop.rounds)) {
-        if (round > 0)
-            update(*run, {{"doing", "Pause before the next round"}, {"pausing", true}, {"step_started", now()},
+    while (!run->stop && error.isEmpty() && (rerun || loop.rounds == 0 || round < loop.rounds)) {
+        const bool pause = round > 0 || rerun;
+        if (rerun)
+            round = 0;
+        if (pause)
+            update(*run, {{"doing", rerun ? "Pause before the rerun" : "Pause before the next round"}, {"pausing", true}, {"step_started", now()},
                           {"results", QJsonArray::fromStringList(results)}});
-        if (round > 0 && !sleep(*run, qMax<qint64>(kMinPauseMs, qint64(loop.pause * 1000))))
+        rerun = false;
+        if (pause && !sleep(*run, qMax<qint64>(kMinPauseMs, qint64(loop.pause * 1000))))
             break;
         run->round = ++round;
         run->lastFailed = false;
@@ -192,6 +200,16 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
             }
             update(*run, {{"round", round}, {"step", i + 1}, {"doing", step.describe()}, {"pausing", false},
                           {"step_started", now()}, {"results", QJsonArray::fromStringList(results)}});
+            if (step.type == "rerun") {
+                results[i] = "done";
+                run->lastFailed = false;
+                if (rerunsOf[i] >= step.count)
+                    continue;  // it did so often enough
+                ++rerunsOf[i];
+                ++reruns;
+                rerun = true;
+                break;
+            }
             QString why;
             Result r = runStep(*run, step, &why);
             for (int n = 0; r == Result::Failed && step.onFail == "retry" && n < kRetries; ++n) {
@@ -239,7 +257,8 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
     const QString summary = !error.isEmpty() ? "failed in " + error
                             : stopped ? QString("stopped in round %1").arg(qMax(1, round))
                                       : QString("finished, %1 round%2").arg(round).arg(round == 1 ? "" : "s");
-    const QString extra = skipped ? QString(", %1 skipped").arg(skipped) : QString();
+    const QString extra = (reruns ? QString(", rerun %1 time%2").arg(reruns).arg(reruns == 1 ? "" : "s") : QString())
+                          + (skipped ? QString(", %1 skipped").arg(skipped) : QString());
     {
         QMutexLocker l(&m_lock);
         m_runs.remove(run->serial);
@@ -292,6 +311,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return m_manager->pressKey(run.serial, step.key, error) ? Result::Ok : Result::Failed;
     if (step.type == "command")
         return command(run, step, error);
+    if (step.type == "tab")
+        return switchTab(run, step, error);
     if (step.type == "store_ip")
         return storeIp(run, error);
     if (step.type == "sound")
@@ -320,6 +341,34 @@ Variables::Map LoopRunner::values(const Run &run) const
     v["date"] = now.toString("yyyy-MM-dd");
     v["time"] = now.toString("HH:mm");
     return v;
+}
+
+LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString *error)
+{
+    QHash<QString, QString> params{{"number", QString::number(step.index)}};
+    if (!step.isTabNumber())
+        params = {{"text", step.text}, {"index", QString::number(step.index)}};
+    int status = 0;
+    const QJsonObject r = m_manager->touch(run.serial, "tab", params, "loop", &status);
+    if (!r.value("ok").toBool()) {
+        *error = r.value("error").toString();
+        return Result::Failed;
+    }
+    run.switched = true;
+    // The next steps need the new page, and not the one before.
+    static const QRegularExpression rx(", id (\\d+)$");
+    const int id = rx.match(r.value("reply").toString()).captured(1).toInt();
+    QElapsedTimer t;
+    t.start();
+    do {
+        const auto d = m_manager->get(run.serial);
+        if (!d || !d->online())
+            return Result::PhoneGone;
+        if (d->page.known && d->page.tab == id)
+            return Result::Ok;
+    } while (sleep(run, 50) && t.elapsed() < step.seconds * 1000);
+    *error = QString("the tab did not appear within %1 s").arg(step.seconds);
+    return Result::Failed;
 }
 
 // Looks the address up now, as the one on the dashboard can be a minute old.
@@ -556,6 +605,14 @@ LoopRunner::Result LoopRunner::open(Run &run, const LoopStep &step, QString *err
         } while (sleep(run, 50) && t.elapsed() < seconds * 1000);
         return false;
     };
+    // Go back to the loop's own tab, or a new one could be opened in every round.
+    if (run.switched && run.tab >= 0) {
+        int status = 0;
+        const QJsonObject r = m_manager->touch(run.serial, "tab", {{"id", QString::number(run.tab)}}, "loop", &status);
+        if (r.value("ok").toBool())  // it can have been closed
+            waitUntil(5, [&](const Page &p) { return p.tab == run.tab; });
+    }
+    run.switched = false;
     if (!m_manager->openUrl(run.serial, kBlank, run.tab, error))
         return Result::Failed;
     // Chromium may have to start first.
@@ -567,8 +624,10 @@ LoopRunner::Result LoopRunner::open(Run &run, const LoopStep &step, QString *err
         run.tab = d->page.tab;
     if (!m_manager->openUrl(run.serial, step.text, run.tab, error))
         return Result::Failed;
-    // The title is set when the new page arrives.
-    if (!waitUntil(step.seconds, [&](const Page &p) { return !p.url.isEmpty() && p.url != kBlank && !p.title.isEmpty(); })) {
+    // The title is set when the new page arrives. Until then it is empty, or still that of the blank page.
+    if (!waitUntil(step.seconds, [&](const Page &p) {
+            return !p.url.isEmpty() && p.url != kBlank && !p.title.isEmpty() && p.title != kBlank;
+        })) {
         *error = QString("the page did not load within %1 s").arg(step.seconds);
         return Result::Failed;
     }

@@ -8,6 +8,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QMutexLocker>
 #include <QPointer>
 #include <QRegularExpression>
@@ -495,7 +496,8 @@ QJsonObject DeviceManager::touch(const QString &serial, const QString &command, 
         if (m_stopping.loadAcquire())
             return fail(409, "Ant Manager is closing");
         if (input)
-            setBusy(serial, true, command == "tap" ? "Tapping…" : command == "swipe" ? "Swiping…" : "Typing…");
+            setBusy(serial, true, command == "tap" ? "Tapping…" : command == "swipe" ? "Swiping…"
+                                  : command == "tab" ? "Switching tabs…" : "Typing…");
         reply = Touch::run(serial, shellCommand);
         // Chromium answers when the input starts, and refuses commands until it ends.
         QElapsedTimer waited;
@@ -515,6 +517,8 @@ QJsonObject DeviceManager::touch(const QString &serial, const QString &command, 
     res["source"] = source;
     if (command == "list" || command == "find")
         res["elements"] = Touch::parseElements(reply.ok ? reply.text : QString());
+    if (command == "tabs")
+        res["tabs"] = QJsonDocument::fromJson(reply.ok ? reply.text.toUtf8() : QByteArray()).array();
     if (input)
         emit touchFinished(res);
     return res;
