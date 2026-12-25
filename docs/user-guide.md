@@ -305,7 +305,7 @@ To use a value, write the name in braces in the text of any other step, or press
 
 These are always there, and you can't set them: `{round}`, `{loop}`, `{phone}` (its name), `{serial}`, `{url}` and `{title}` of the open page, `{date}` such as 2026-12-25, and `{time}` such as 14:05.
 
-**If → A variable** compares a value. Two numbers are compared as numbers, anything else as text, ignoring capitals. Text is never less or more than something.
+**If → A variable** compares a value: whether it **is equal to**, **is not equal to**, is less or more than, or has something. **ADD STEP → If a variable is equal to** and **is not equal to** are shortcuts for it. To compare with another variable, write its name in braces as the value, such as `{other}`. Leave the value empty to check whether the variable has none. Two numbers are compared as numbers, anything else as text, ignoring capitals. Text is never less or more than something.
 
 Good to know:
 

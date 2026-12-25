@@ -142,7 +142,7 @@ QString LoopStep::describe(bool showTyped) const
             return "If the time is " + text;
         if (check == "variable") {
             static const QHash<QString, QString> how = {
-                {"is", " is "},          {"not", " is not "},     {"less", " is less than "}, {"more", " is more than "},
+                {"is", " is equal to "}, {"not", " is not equal to "}, {"less", " is less than "}, {"more", " is more than "},
                 {"most", " is at most "}, {"least", " is at least "}, {"has", " has "},          {"not_has", " doesn't have "},
             };
             return "If " + (name.isEmpty() ? QString("a variable") : name) + how.value(compare, " ? ") + q;

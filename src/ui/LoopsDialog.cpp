@@ -191,6 +191,8 @@ QWidget *LoopsDialog::buildSteps()
     menu->addSeparator();
     menu->addAction("If / else", this, [this] { addStep("if"); });
     menu->addAction("If the site is not in a list", this, [this] { addStep("if_not_site"); });
+    menu->addAction("If a variable is equal to", this, [this] { addStep("if_equal"); });
+    menu->addAction("If a variable is not equal to", this, [this] { addStep("if_not_equal"); });
     add->setMenu(menu);
     m_duplicate = button("DUPLICATE", "Add a copy below (Ctrl+D). An If is copied with everything in it.");
     m_up = button("UP", "Move the step up (Alt+Up). You can also drag steps.");
@@ -256,7 +258,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_tabBy->addItem("Its number", "number");
     m_compare = new QComboBox;
     const std::pair<const char *, const char *> comparisons[] = {
-        {"is", "is"},          {"is not", "not"},        {"is less than", "less"}, {"is more than", "more"},
+        {"is equal to", "is"}, {"is not equal to", "not"}, {"is less than", "less"}, {"is more than", "more"},
         {"is at most", "most"}, {"is at least", "least"}, {"has", "has"},           {"doesn't have", "not_has"},
     };
     for (const auto &[name, how] : comparisons)
@@ -571,11 +573,15 @@ void LoopsDialog::selectStep(int row)
 
 void LoopsDialog::addStep(const QString &kind)
 {
-    const QString type = kind == "if_not_site" ? QString("if") : kind;
+    const QString type = kind.startsWith("if_") ? QString("if") : kind;
     LoopStep s;
     s.type = type;
     if (kind == "if_not_site")
         s.check = "not_site";
+    if (kind == "if_equal" || kind == "if_not_equal") {
+        s.check = "variable";
+        s.compare = kind == "if_equal" ? "is" : "not";
+    }
     if (type == "open")
         s.text = "https://";
     if (type == "wait")
@@ -761,7 +767,8 @@ void LoopsDialog::labelText(const LoopStep &s)
     } else if (what == "variable") {
         label = "Value";
         example = "5";
-        tip = "Two numbers are compared as numbers, anything else as text";
+        tip = "Two numbers are compared as numbers, anything else as text, ignoring capitals.\n"
+              "Leave it empty to check for no value. Use {name} for the value of another variable.";
     } else if (what == "set" && s.from == "add") {
         label = "Number";
         example = "1";
