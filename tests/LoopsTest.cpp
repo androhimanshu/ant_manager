@@ -288,10 +288,13 @@ void LoopsTest::onSeveralPhones()
     const QStringList phones{"FAKE1", "FAKE2", "FAKE3", "FAKE4"};
     QString error;
     for (const QString &p : phones)
-        QVERIFY2(m_runner->start(p, loopOf({step("open", kPage), set("s", "{serial}"), step("swipe")}), &error), qPrintable(error));
+        QVERIFY2(m_runner->start(p, loopOf({step("open", kPage), set("s", "{serial_no}"), set("c", "echo $ANT_SERIAL_NO", "command"),
+                                                 ifVariable("serial_no", "is", p), set("same", "yes"), step("end_if"), step("swipe")}), &error), qPrintable(error));
     for (const QString &p : phones) {
         QTRY_VERIFY_WITH_TIMEOUT(!m_runner->isRunning(p), 20000);
         QCOMPARE(m_runner->variables(p)["s"], p);
+        QCOMPARE(m_runner->variables(p)["c"], p);
+        QCOMPARE(m_runner->variables(p)["same"], QString("yes"));
         QVERIFY(m_runner->status(p)["doing"].toString().startsWith("Finished"));
         QCOMPARE(FakePhones::calls(p).filter("swipe").size(), 1);
     }

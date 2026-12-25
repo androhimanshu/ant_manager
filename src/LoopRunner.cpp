@@ -386,7 +386,7 @@ Variables::Map LoopRunner::values(const Run &run) const
     v["round"] = QString::number(run.round);
     v["loop"] = run.name;
     v["phone"] = d ? Variables::clean(d->title()) : QString();
-    v["serial"] = run.serial;
+    v["serial"] = v["serial_no"] = run.serial;
     v["url"] = d ? Variables::clean(d->page.url) : QString();
     v["title"] = d ? Variables::clean(d->page.title) : QString();
     v["date"] = now.toString("yyyy-MM-dd");

@@ -845,7 +845,7 @@ void LoopsDialog::labelText(const LoopStep &s)
     } else if (what == "command") {
         label = "Command";
         example = s.type == "if" ? "test -e ~/go.txt" : s.type == "set" ? "date +%s" : "notify-send \"Round $ANT_ROUND\"";
-        tip = "Runs in bash, in your home folder. It can use $ANT_URL, $ANT_TITLE, $ANT_ROUND, $ANT_LOOP and $ANT_SERIAL, and your own variables, such as $ANT_COUNT for count.";
+        tip = "Runs in bash, in your home folder. It can use $ANT_URL, $ANT_TITLE, $ANT_ROUND, $ANT_LOOP and $ANT_SERIAL_NO, and your own variables, such as $ANT_COUNT for count.";
     }
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_text)))
         l->setText(label);

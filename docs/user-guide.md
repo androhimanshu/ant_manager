@@ -312,7 +312,7 @@ To use a value, write the name in braces in the text of any other step, or press
 - Open an address: `https://example.com/search?q={city}`. Spaces and special characters are encoded for you, except in a variable at the very start of the address.
 - Wait for text: `Results for {city}`
 
-These are always there, and you can't set them: `{round}`, `{loop}`, `{phone}` (its name), `{serial}`, `{url}` and `{title}` of the open page, `{date}` such as 2026-12-25, and `{time}` such as 14:05.
+These are always there, and you can't set them: `{round}`, `{loop}`, `{phone}` (its name), `{serial_no}` (its adb serial number, also as `{serial}`), `{url}` and `{title}` of the open page, `{date}` such as 2026-12-25, and `{time}` such as 14:05.
 
 **If → A variable** compares a value: whether it **is equal to**, **is not equal to**, is less or more than, or has something. **ADD STEP → If a variable is equal to** and **is not equal to** are shortcuts for it. To compare with another variable, write its name in braces as the value, such as `{other}`. Leave the value empty to check whether the variable has none. Two numbers are compared as numbers, anything else as text, ignoring capitals. Text is never less or more than something.
 
@@ -340,7 +340,7 @@ The command can use these variables:
 | `ANT_URL`, `ANT_TITLE` | The page open in Chromium |
 | `ANT_ROUND`, `ANT_LOOP` | The round and the name of the loop |
 | `ANT_PHONE`, `ANT_DATE`, `ANT_TIME` | The phone's name, and the date and time |
-| `ANT_SERIAL` | The phone, for example for `adb -s "$ANT_SERIAL" ...` |
+| `ANT_SERIAL_NO` | The adb serial number of the phone, for example for `adb -s "$ANT_SERIAL_NO" ...`. Also as `ANT_SERIAL` |
 
 Your own [variables](#variables) are there too, with `ANT_` and capitals: `count` is `ANT_COUNT`.
 
