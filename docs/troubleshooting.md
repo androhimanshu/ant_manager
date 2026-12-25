@@ -155,6 +155,10 @@ The messages under [Touch control](#touch-control) apply too.
 | `Chromium did not open` | Unlock the phone. If the phone's box never shows an address, it is a build that doesn't report its page. |
 | `the page did not load within ...` | Raise **Give up after**, or let the step try again. |
 | `gave up after ...` | The text or address didn't appear in time. Check the spelling on the phone. |
+| `the page shows it, but no text after it` | The value isn't to the right of that text. Choose another text in front of it. |
+| `what is next to it can only be read on the screen` | Swipe to it in a step before. |
+| It stops at a pop-up | Enter the text of its button in **Close pop-ups**. |
+| You can't tell why a loop failed | **RUN HISTORY** has the reason and a picture of the screen. |
 | It taps the wrong thing | Several things have the same text. Use **PICK FROM SCREEN**, which finds the right **Match**. |
 | A new tab is left open every round | The loop types text, and the Chromium build doesn't report tab numbers. Use a build that does. |
 

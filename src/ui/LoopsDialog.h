@@ -4,6 +4,7 @@
 #include "../Loop.h"
 
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QJsonArray>
 
 class DeviceManager;
@@ -33,6 +34,7 @@ public:
 protected:
     void closeEvent(QCloseEvent *e) override;
     void reject() override;  // Escape
+    bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
     QWidget *buildLoops();
@@ -44,9 +46,22 @@ private:
     void showLoop(const Loop &loop);
     void newLoop();
     void deleteLoop();
+    void importLoops();
+    void exportLoops(const QStringList &names);
+    QStringList popups() const;  // in the field
     bool save();
     bool askToSave();        // false = the user wants to stay
     void setDirty(bool dirty);
+
+    // Undo and redo. Every change of the loop goes through setDirty(true).
+    struct State {
+        Loop loop;
+        int row = -1;
+    };
+    State now() const;       // with what is in the widgets
+    void remember();         // the state before a change
+    void goBack(QList<State> *from, QList<State> *to);
+    void forgetChanges();    // another loop is shown
 
     void addStep(const QString &kind);
     void moveStep(int by);
@@ -64,10 +79,10 @@ private:
 
     void fillVariableMenu();
     void pick();
-    void choose(const QJsonArray &elements);
+    bool pickFromScreen();
     void chooseTab(const QJsonArray &tabs);
     void findIndex(const QString &text, int x, int y, int index);
-    void run(const Loop &loop, const Variables::Map &variables = {});
+    void run(const Loop &loop, const Variables::Map &variables = {}, bool test = false);
     void updateRun();
     int firstRow(const QString &serial) const;
     void showResults(const QJsonObject &status, int first);
@@ -77,6 +92,12 @@ private:
     DeviceManager *m_manager;
     LoopRunner *m_runner;
     Loop m_loop;
+    QList<State> m_undo, m_redo;
+    State m_last;            // before the next change
+    QJsonObject m_saved;     // the loop as it is in its file
+    int m_changed = -2;      // what the last change was about, to undo typing at once: see remember()
+    const QWidget *m_changedIn = nullptr;  // only compared
+    QElapsedTimer m_sinceChange;
     QString m_savedName;     // the loop's file, or empty if it is new
     bool m_dirty = false;
     bool m_loading = false;  // the widgets are being filled in, not edited
@@ -86,7 +107,7 @@ private:
     int m_followed = -1;     // the running row that was last scrolled to
 
     QListWidget *m_names, *m_steps;
-    QLineEdit *m_name, *m_text, *m_variable;
+    QLineEdit *m_name, *m_text, *m_variable, *m_popups;
     QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;
@@ -96,5 +117,5 @@ private:
     QLabel *m_message, *m_state, *m_doing, *m_info, *m_empty, *m_values;
     QProgressBar *m_progress;
     QTimer *m_clock;
-    QPushButton *m_save, *m_pick, *m_insert, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete, *m_duplicate;
+    QPushButton *m_save, *m_pick, *m_insert, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete, *m_duplicate, *m_undoButton, *m_redoButton, *m_export;
 };

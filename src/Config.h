@@ -13,6 +13,7 @@ struct Config {
     bool sound = true;
     int soundVolume = 100;           // 0-100
     QHash<QString, QString> sounds;  // Sound::EventInfo::id -> sound, only if changed
+    bool failurePictures = true;     // of the screen, when a loop fails
     bool autostartServer = true;
 
     static QString path();

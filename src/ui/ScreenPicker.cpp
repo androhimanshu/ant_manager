@@ -1,0 +1,326 @@
+#include "ScreenPicker.h"
+
+#include "../DeviceManager.h"
+#include "Theme.h"
+
+#include <QDialogButtonBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+
+using namespace Theme;
+
+static constexpr int kMaxName = 80;  // Chromium cuts longer ones and adds "..."
+
+// ------------------------------------------------------------- the screen
+PhoneScreen::PhoneScreen(QWidget *parent) : QWidget(parent)
+{
+    setMouseTracking(true);
+    setMinimumSize(260, 400);
+    setCursor(Qt::CrossCursor);
+}
+
+void PhoneScreen::setPicture(const QPixmap &picture)
+{
+    m_picture = picture;
+    update();
+}
+
+void PhoneScreen::setElements(const QJsonArray &elements)
+{
+    m_areas.clear();
+    m_names.clear();
+    m_hovered = m_chosen = -1;
+    for (const QJsonValue &v : elements) {
+        QList<QRect> areas;
+        for (const QJsonValue &a : v["areas"].toArray())
+            areas << QRect(QPoint(a["left"].toInt(), a["top"].toInt()), QPoint(a["right"].toInt() - 1, a["bottom"].toInt() - 1));
+        m_areas << areas;
+        m_names << v["name"].toString();
+    }
+    update();
+}
+
+void PhoneScreen::setChosen(int element, QPoint point)
+{
+    m_chosen = element;
+    m_point = point;
+    update();
+}
+
+QRectF PhoneScreen::shown() const
+{
+    if (m_picture.isNull())
+        return {};
+    const QSizeF size = QSizeF(m_picture.size()).scaled(this->size(), Qt::KeepAspectRatio);
+    return {QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size};
+}
+
+QPoint PhoneScreen::toPhone(QPointF p) const
+{
+    const QRectF r = shown();
+    if (!r.contains(p))
+        return {-1, -1};
+    const double scale = m_picture.width() / r.width();
+    return {qMin(int((p.x() - r.x()) * scale), m_picture.width() - 1), qMin(int((p.y() - r.y()) * scale), m_picture.height() - 1)};
+}
+
+QRectF PhoneScreen::toWidget(const QRect &a) const
+{
+    const QRectF r = shown();
+    const double scale = r.width() / qMax(1, m_picture.width());
+    return {r.x() + a.x() * scale, r.y() + a.y() * scale, a.width() * scale, a.height() * scale};
+}
+
+// The smallest one there, as a button can be inside a bigger one.
+int PhoneScreen::elementAt(QPoint p) const
+{
+    int best = -1;
+    qint64 size = 0;
+    for (int i = 0; i < m_areas.size(); ++i)
+        for (const QRect &a : m_areas[i]) {
+            const qint64 s = qint64(a.width()) * a.height();
+            if (a.contains(p) && (best < 0 || s < size)) {
+                best = i;
+                size = s;
+            }
+        }
+    return best;
+}
+
+void PhoneScreen::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    const QRectF r = shown();
+    if (r.isEmpty()) {
+        p.setPen(QColor(LegendDim));
+        p.drawText(rect(), Qt::AlignCenter, "Reading the screen…");
+        return;
+    }
+    p.drawPixmap(r, m_picture, QRectF(m_picture.rect()));
+    p.setClipRect(r);
+    for (int i = 0; i < m_areas.size(); ++i) {
+        const QColor color(i == m_chosen ? Green : Cyan);
+        for (const QRect &a : m_areas[i]) {
+            QColor fill = color;
+            fill.setAlpha(i == m_chosen ? 70 : i == m_hovered ? 60 : 0);
+            p.setPen(QPen(color, i == m_chosen || i == m_hovered ? 2.5 : 1.2));
+            p.setBrush(fill);
+            p.drawRoundedRect(toWidget(a).adjusted(1, 1, -1, -1), 3, 3);
+        }
+    }
+    if (m_chosen < 0 && !m_point.isNull()) {  // a cross at the point
+        const QPointF c = toWidget(QRect(m_point, QSize(1, 1))).center();
+        for (const auto &[color, width] : {std::pair{QColor(Qt::black), 4.0}, std::pair{QColor(Green), 2.0}}) {
+            p.setPen(QPen(color, width));
+            p.drawLine(c - QPointF(9, 0), c + QPointF(9, 0));
+            p.drawLine(c - QPointF(0, 9), c + QPointF(0, 9));
+        }
+    }
+}
+
+void PhoneScreen::mousePressEvent(QMouseEvent *e)
+{
+    const QPoint p = toPhone(e->position());
+    if (e->button() == Qt::LeftButton && p.x() >= 0)
+        emit clicked(elementAt(p), p);
+}
+
+void PhoneScreen::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    if (e->button() == Qt::LeftButton && toPhone(e->position()).x() >= 0)
+        emit doubleClicked();
+}
+
+void PhoneScreen::mouseMoveEvent(QMouseEvent *e)
+{
+    const QPoint p = toPhone(e->position());
+    const int over = p.x() < 0 ? -1 : elementAt(p);
+    if (over == m_hovered)
+        return;
+    m_hovered = over;
+    setToolTip(over < 0 ? QString() : m_names[over].toHtmlEscaped());
+    update();
+}
+
+void PhoneScreen::leaveEvent(QEvent *)
+{
+    m_hovered = -1;
+    update();
+}
+
+// ------------------------------------------------------------- the dialog
+ScreenPicker::ScreenPicker(DeviceManager *manager, const QString &serial, Want want, QWidget *parent)
+    : QDialog(parent), m_manager(manager), m_serial(serial), m_want(want)
+{
+    setWindowTitle("Pick from screen");
+    resize(780, 720);
+    auto *lay = new QVBoxLayout(this);
+    lay->setContentsMargins(16, 16, 16, 16);
+    lay->setSpacing(12);
+    auto *middle = new QHBoxLayout;
+    middle->setSpacing(16);
+    m_screen = new PhoneScreen;
+    m_list = new QListWidget;
+    m_list->setObjectName("elements");
+    m_list->setFixedWidth(360);
+    m_list->setTextElideMode(Qt::ElideRight);
+    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    middle->addWidget(m_screen, 1);
+    middle->addWidget(m_list);
+    lay->addLayout(middle, 1);
+    m_status = new QLabel;
+    m_status->setWordWrap(true);
+    m_status->setTextFormat(Qt::PlainText);  // it has text from web pages
+    m_status->setMinimumHeight(34);
+    lay->addWidget(m_status);
+
+    auto *row = new QHBoxLayout;
+    m_again = new QPushButton("READ AGAIN");
+    m_again->setToolTip("After you changed something on the phone");
+    m_again->setAutoDefault(false);
+    connect(m_again, &QPushButton::clicked, this, &ScreenPicker::read);
+    row->addWidget(m_again);
+    row->addStretch();
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    m_ok = bb->button(QDialogButtonBox::Ok);
+    connect(bb, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    row->addWidget(bb);
+    lay->addLayout(row);
+
+    connect(m_screen, &PhoneScreen::clicked, this, &ScreenPicker::chooseAt);
+    connect(m_screen, &PhoneScreen::doubleClicked, this, [this] {
+        if (m_ok->isEnabled())
+            accept();
+    });
+    connect(m_list, &QListWidget::itemDoubleClicked, this, &QDialog::accept);
+    connect(m_list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
+        if (!item)
+            return;
+        const QJsonObject e = item->data(Qt::UserRole).toJsonObject();
+        const QPoint middle(e.value("x").toInt(), e.value("y").toInt());
+        m_screen->setChosen(item->data(Qt::UserRole + 1).toInt(), middle);
+        ++m_asked;
+        choose(m_want == Point ? QString() : e.value("name").toString(), middle, true);
+    });
+    read();
+}
+
+void ScreenPicker::say(const QString &text, bool problem)
+{
+    m_status->setStyleSheet("color: " + (problem ? Amber : Legend) + ";");
+    m_status->setText(text);
+}
+
+void ScreenPicker::read()
+{
+    m_again->setEnabled(false);
+    m_ok->setEnabled(false);
+    m_text.clear();
+    m_point = {};
+    const int asked = ++m_asked;
+    say("Reading the screen…");
+    // The picture last, as it is quick: what is marked on it is as new as possible.
+    m_manager->touchAsync(m_serial, "list", {{"all", "1"}}, this, [this, asked](const QJsonObject &r) {
+        m_manager->screenshotAsync(m_serial, this, [this, r, asked](const QByteArray &png, const QString &error) {
+            m_again->setEnabled(true);
+            QPixmap picture;
+            picture.loadFromData(png);
+            m_screen->setPicture(picture);
+            showElements(r.value("elements").toArray());
+            if (asked != m_asked)
+                return;
+            if (!r.value("ok").toBool())
+                return say(r.value("error").toString(), true);
+            if (picture.isNull())
+                return say("There is no picture, " + error + ". Choose from the list.", true);
+            say(m_want == Point ? "Click the place to tap, or choose from the list."
+                : m_want == Text ? "Click a text on the screen, or choose from the list."
+                                 : "Click what to tap, or choose from the list. The list also has what is off screen.");
+        });
+    });
+}
+
+void ScreenPicker::showElements(const QJsonArray &elements)
+{
+    m_visible = {};
+    const QSignalBlocker b(m_list);
+    m_list->clear();
+    for (const QJsonValue &v : elements) {
+        const QJsonObject e = v.toObject();
+        const QString name = e.value("name").toString(), state = e.value("state").toString();
+        const bool visible = state == "visible";
+        // Without a name there is no text to find it by, and what is off
+        // screen has no coordinates to tap.
+        if (state == "hidden" || (!visible && (m_want == Point || name.isEmpty())) || (m_want == Text && name.isEmpty()))
+            continue;
+        auto *item = new QListWidgetItem(QString("%1  (%2%3)").arg(name.isEmpty() ? "no name" : name, e.value("kind").toString(),
+                                                                  visible ? QString() : ", " + state), m_list);
+        item->setData(Qt::UserRole, e);
+        item->setData(Qt::UserRole + 1, visible ? int(m_visible.size()) : -1);
+        if (visible)
+            m_visible.append(e);
+    }
+    m_list->setCurrentRow(-1);
+    m_screen->setElements(m_visible);
+    m_screen->setChosen(-1, {});
+}
+
+void ScreenPicker::chooseAt(int element, QPoint point)
+{
+    const int asked = ++m_asked;
+    {
+        const QSignalBlocker b(m_list);
+        m_list->setCurrentRow(-1);
+        for (int i = 0; element >= 0 && m_want != Point && i < m_list->count(); ++i)
+            if (m_list->item(i)->data(Qt::UserRole + 1).toInt() == element)
+                m_list->setCurrentRow(i);
+    }
+    if (m_want == Point) {
+        m_screen->setChosen(-1, point);
+        return choose({}, point, false);
+    }
+    m_screen->setChosen(element, point);
+    if (element >= 0) {
+        const QJsonObject e = m_visible[element].toObject();
+        return choose(e.value("name").toString(), {e.value("x").toInt(), e.value("y").toInt()}, true);
+    }
+    // Nothing that is marked, but there can be a text.
+    m_ok->setEnabled(false);
+    say("Looking what is there…");
+    m_manager->touchAsync(m_serial, "at", {{"x", QString::number(point.x())}, {"y", QString::number(point.y())}}, this,
+                          [this, asked, point](const QJsonObject &r) {
+        if (asked != m_asked)
+            return;
+        if (!r.value("ok").toBool())
+            return say(r.value("error").toString(), true);
+        static const QRegularExpression rx("^[^\"]* \"(.*)\"(?: \\([^\"]*\\))?$");
+        choose(rx.match(r.value("reply").toString()).captured(1), point, false);
+    });
+}
+
+void ScreenPicker::choose(const QString &text, QPoint point, bool isElement)
+{
+    m_text = text;
+    if (m_text.size() > kMaxName && m_text.endsWith("..."))
+        m_text.chop(3);  // Chromium finds it by a part too
+    m_point = point;
+    m_isElement = isElement;
+    const QString place = QString("%1, %2").arg(point.x()).arg(point.y());
+    if (m_want == Text && m_text.isEmpty()) {
+        m_ok->setEnabled(false);
+        return say("There is no text at this place. Click another one.", true);
+    }
+    m_ok->setEnabled(true);
+    say(!m_text.isEmpty()   ? '"' + m_text + '"'
+        : m_want == Element ? "This has no text, so the step will tap the place " + place + "."
+                            : "The place " + place + ".");
+}

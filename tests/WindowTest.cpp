@@ -2,10 +2,14 @@
 
 #include "Fixture.h"
 #include "ui/LoopsDialog.h"
+#include "RunHistory.h"
+#include "ui/RunHistoryDialog.h"
+#include "ui/ScreenPicker.h"
 #include "ui/StepDelegate.h"
 #include "ui/StepList.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -14,6 +18,8 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSpinBox>
+#include <QTableWidget>
 #include <QTest>
 #include <QTimer>
 
@@ -33,6 +39,8 @@ void WindowTest::initTestCase()
     m_server.reset(new ApiServer(m_manager.get(), m_runner.get()));
     m_window.reset(new MainWindow(m_manager.get(), m_server.get(), m_runner.get()));
     m_window->show();
+    QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+    QTest::qWait(100);  // it takes the focus once more
     QTRY_VERIFY_WITH_TIMEOUT(m_manager->get("FAKE1") && m_manager->get("FAKE1")->online(), 10000);
 }
 
@@ -50,8 +58,8 @@ void WindowTest::init()
             m_steps = s;
     }
     QVERIFY(m_names && m_steps);
-    m_dialog->activateWindow();  // or it gets no focus and no shortcuts
-    QVERIFY(QTest::qWaitForWindowActive(m_dialog));
+    // Or it gets no focus and no shortcuts. The main window can still take it back at first.
+    QTRY_VERIFY((m_dialog->activateWindow(), QTest::qWait(60), QApplication::activeWindow() == m_dialog));
     button("NEW")->click();
     QCOMPARE(m_steps->count(), 0);
 }
@@ -307,6 +315,237 @@ void WindowTest::limit()
         button("DUPLICATE")->click();
     }
     QCOMPARE(m_steps->count(), int(Loop::kMaxSteps));
+}
+
+void WindowTest::undoAndRedo()
+{
+    QVERIFY(!button("UNDO")->isEnabled());
+    addExample();
+    m_steps->setCurrentRow(2);
+    button("REMOVE")->click();  // the If with its Else and End if
+    QCOMPARE(list(), QString("Wait Press Swipe Tap Rerun"));
+    QTest::keyClick(m_steps, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(list(), kExample);
+    QCOMPARE(m_steps->currentRow(), 2);
+    QTest::keyClick(m_steps, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(list(), QString("Wait Press Swipe Tap Rerun"));
+    button("UNDO")->click();
+    press(at(0));  // a drag is one change
+    move(at(1, 9));
+    release(at(1, 9));
+    QCOMPARE(list(), QString("Press Wait If Swipe Tap Else End Rerun"));
+    QVERIFY(!button("REDO")->isEnabled());  // that would no longer fit
+    QTest::qWait(400);
+    button("UNDO")->click();
+    QCOMPARE(list(), kExample);
+    while (button("UNDO")->isEnabled())
+        button("UNDO")->click();
+    QCOMPARE(m_steps->count(), 0);
+    QVERIFY(!button("SAVE")->isEnabled());  // nothing is left to save
+    while (button("REDO")->isEnabled())
+        button("REDO")->click();
+    QCOMPARE(list(), QString("Press Wait If Swipe Tap Else End Rerun"));
+    QVERIFY(button("SAVE")->isEnabled());
+}
+
+void WindowTest::undoTyping()
+{
+    add("Tap text");
+    auto *text = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+    QVERIFY(text);
+    QTest::keyClicks(text, "Hello");
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap \"Hello\""));
+    QTest::keyClick(text, Qt::Key_Z, Qt::ControlModifier);  // the whole word, from inside the field
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap \"\""));
+    QCOMPARE(text->text(), QString());
+    QTest::keyClick(text, Qt::Key_Y, Qt::ControlModifier);
+    QCOMPARE(text->text(), QString("Hello"));
+    QTest::keyClicks(text, " you");
+    QTest::qWait(1700);  // after a break it is another change
+    QTest::keyClicks(text, "!");
+    button("UNDO")->click();
+    QCOMPARE(text->text(), QString("Hello you"));
+    button("UNDO")->click();
+    QCOMPARE(text->text(), QString("Hello"));
+}
+
+void WindowTest::undoSettings()
+{
+    m_names->setCurrentItem(m_names->findItems("Checker", Qt::MatchExactly).value(0));
+    QVERIFY(!button("UNDO")->isEnabled());
+    QCheckBox *endless = nullptr;
+    for (QCheckBox *c : m_dialog->findChildren<QCheckBox *>())
+        if (c->text() == "Until I stop it")
+            endless = c;
+    QVERIFY(endless);
+    endless->click();
+    QVERIFY(button("SAVE")->isEnabled());
+    button("SAVE")->click();
+    QVERIFY(button("UNDO")->isEnabled());  // also after saving
+    button("UNDO")->click();
+    QVERIFY(!endless->isChecked());
+    QVERIFY(button("SAVE")->isEnabled());
+    button("SAVE")->click();
+    Loop loop;
+    QString error;
+    QVERIFY(LoopStore::load("Checker", &loop, &error));
+    QCOMPARE(loop.rounds, 1);
+    button("NEW")->click();
+    QVERIFY(!button("UNDO")->isEnabled());  // it was about the other loop
+}
+
+void WindowTest::inPicker(const std::function<void(ScreenPicker *, PhoneScreen *)> &what)
+{
+    QTimer::singleShot(0, this, [what] {
+        ScreenPicker *picker = nullptr;
+        QTRY_VERIFY(picker = qobject_cast<ScreenPicker *>(QApplication::activeModalWidget()));
+        QTRY_VERIFY(picker->findChild<QListWidget *>()->count() > 0);
+        what(picker, picker->findChild<PhoneScreen *>());
+        if (picker->isVisible())  // what failed left it open
+            picker->reject();
+    });
+}
+
+static void clickPhone(PhoneScreen *screen, QPoint p)
+{
+    const QPoint at = screen->toWidget(QRect(p, QSize(1, 1))).center().toPoint();
+    QVERIFY((screen->toPhone(at) - p).manhattanLength() < 12);
+    QTest::mouseClick(screen, Qt::LeftButton, {}, at);
+}
+
+static QPushButton *okButton(ScreenPicker *p)
+{
+    for (QPushButton *b : p->findChildren<QPushButton *>())
+        if (b->text().remove('&').compare("ok", Qt::CaseInsensitive) == 0)
+            return b;
+    return nullptr;
+}
+
+void WindowTest::pickElement()
+{
+    add("Tap text");
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        QVERIFY(!okButton(p)->isEnabled());
+        clickPhone(s, {200, 880});
+        QCOMPARE(p->text(), QString("Check transaction"));
+        QVERIFY(p->isElement());
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap \"Check transaction\""));
+    // Where there is nothing with a text, the step taps the place instead.
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        clickPhone(s, {300, 1500});
+        QTRY_VERIFY(okButton(p)->isEnabled());
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QVERIFY2(m_steps->item(0)->text().startsWith("Tap at "), qPrintable(m_steps->item(0)->text()));
+}
+
+void WindowTest::pickPoint()
+{
+    add("Tap coordinates");
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        clickPhone(s, {200, 880});  // exactly there, although it is on a button
+        QVERIFY((p->point() - QPoint(200, 880)).manhattanLength() < 12);
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QVERIFY2(m_steps->item(0)->text().startsWith("Tap at "), qPrintable(m_steps->item(0)->text()));
+    QVERIFY(m_steps->item(0)->text() != "Tap at 0, 0");
+}
+
+void WindowTest::pickText()
+{
+    add("Wait for text");
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        clickPhone(s, {300, 1500});  // there is none
+        QTRY_VERIFY(p->findChildren<QLabel *>().last()->text().contains("no text"));
+        QVERIFY(!okButton(p)->isEnabled());
+        clickPhone(s, {1030, 900});
+        QTRY_COMPARE(p->text(), QString("$25.00"));
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QCOMPARE(m_steps->item(0)->text(), QString("Wait for \"$25.00\""));
+}
+
+void WindowTest::addByPicking()
+{
+    inPicker([](ScreenPicker *p, PhoneScreen *) { p->reject(); });
+    add("Tap something on the screen…");
+    QCOMPARE(m_steps->count(), 0);
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        clickPhone(s, {200, 880});
+        okButton(p)->click();
+    });
+    add("Tap something on the screen…");
+    QCOMPARE(m_steps->count(), 1);
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap \"Check transaction\""));
+}
+
+static QLineEdit *field(LoopsDialog *d, const QString &placeholder)
+{
+    for (QLineEdit *e : d->findChildren<QLineEdit *>())
+        if (e->placeholderText() == placeholder)
+            return e;
+    return nullptr;
+}
+
+void WindowTest::popups()
+{
+    add("Swipe");
+    QTest::keyClicks(field(m_dialog, "Name of the loop"), "With pop-ups");
+    QTest::keyClicks(field(m_dialog, "No thanks; Close offer"), " No, thanks ;; Close");
+    button("SAVE")->click();
+    Loop loop;
+    QString error;
+    QVERIFY(LoopStore::load("With pop-ups", &loop, &error));
+    QCOMPARE(loop.popups, QStringList({"No, thanks", "Close"}));
+    button("NEW")->click();
+    QCOMPARE(field(m_dialog, "No thanks; Close offer")->text(), QString());
+    LoopStore::remove("With pop-ups");
+}
+
+void WindowTest::newSteps()
+{
+    add("Stop the loop");
+    QVERIFY(!button("TEST THIS STEP")->isVisible());
+    add("Wait for the battery");
+    QCOMPARE(m_steps->item(1)->text(), QString("Wait until the battery has 50%"));
+    add("If the battery is low");
+    QCOMPARE(m_steps->item(2)->text(), QString("If the battery is below 20%"));
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(!m_steps->item(i)->data(StepDelegate::ProblemRole).toBool());
+}
+
+void WindowTest::runHistory()
+{
+    QString error;
+    QVERIFY(RunHistory::clear(&error));
+    for (QPushButton *b : m_window->findChildren<QPushButton *>())
+        if (b->text() == "RUN HISTORY")
+            b->click();
+    auto *dialog = m_window->findChild<RunHistoryDialog *>();
+    QVERIFY(dialog);
+    auto *table = dialog->findChild<QTableWidget *>();
+    QCOMPARE(table->rowCount(), 0);
+    QVERIFY(m_runner->start("FAKE1", loopOf({step("swipe")}, 1, "Good"), &error));
+    QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 1, 10000);  // it follows
+    QTRY_VERIFY(!m_runner->isRunning("FAKE1"));
+    LoopStep tap = step("tap", "Buy now");
+    QVERIFY(m_runner->start("FAKE1", loopOf({tap}, 1, "Bad"), &error));
+    QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 2, 10000);
+    QTRY_VERIFY(!m_runner->isRunning("FAKE1"));
+    QCOMPARE(table->item(0, 1)->text(), QString("Bad"));  // the newest first
+    QCOMPARE(table->item(0, 4)->text(), QString("failed"));
+    table->setCurrentCell(0, 0);
+    bool picture = false;
+    for (QLabel *l : dialog->findChildren<QLabel *>())
+        picture = picture || !l->pixmap().isNull();
+    QVERIFY(picture);
+    delete dialog;
 }
 
 void WindowTest::addEqual()

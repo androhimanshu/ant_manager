@@ -38,6 +38,7 @@ This guide is for anyone who wants to understand or change the code.
 | Name and version | `getprop` for `ro.product.manufacturer`, `ro.product.model`, `ro.build.version.release` and `ro.build.version.sdk` |
 | Battery | `dumpsys battery` |
 | Open page | `adb forward tcp:0 localabstract:org.chromium.chrome_page` |
+| Picture of the screen | `exec-out screencap -p` |
 | Touch commands | `am broadcast -a org.chromium.chrome.browser.TAP` and `LIST`, `FIND`, `AT`, `SWIPE`, `TYPE` |
 
 `cmd connectivity airplane-mode` needs Android 10 or later. There is deliberately no fallback that uses root or older methods.
@@ -109,6 +110,10 @@ Closing the app waits for a running command, which can take up to 65 seconds if 
 
 **Opening an address** first loads `about:blank`. Otherwise the next step could find what it looks for on the old page, such as the result of the previous round. The page counts as loaded when `PageWatcher` reports a title for it.
 
+**Reading from the page:** `LoopRunner::readPage` finds the label with `FIND`. If no text follows it there, it asks with `AT` what is at a few points to its right.
+
+**Undo:** the loops window keeps copies of the whole loop. Every change ends in `LoopsDialog::setDirty`, which stores the one before.
+
 **Reusing one tab:** Chromium reuses the tab it opened for the same application id, but forgets the id once text is typed in the tab. The runner therefore remembers the tab's number from `PageWatcher` and names it when opening the next page. Chromium also checks the address, so it never overwrites another tab.
 
 ## Threads
@@ -166,6 +171,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/LoopRunner.*` | Runs loops |
 | `src/ApiServer.*` | HTTP server and routes |
 | `src/IpHistory.*` | The public addresses that loops stored |
+| `src/RunHistory.*` | How past loops went, with pictures of failures |
 | `src/Config.*` | Settings file |
 | `src/Sound.*` | The built-in sounds, which sound each event has, and playing them |
 | `src/ui/MainWindow.*` | Window, header, log |
@@ -177,6 +183,8 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/RunLoopDialog.*` | Chooses a loop and the phones to run it on |
 | `src/ui/SoundPicker.*` | Chooses a built-in sound or a file, in the settings and in a loop |
 | `src/ui/IpHistoryDialog.*` | IP history window |
+| `src/ui/RunHistoryDialog.*` | Run history window |
+| `src/ui/ScreenPicker.*` | The phone's screen, to choose something by clicking |
 | `src/ui/StepDelegate.*` | Draws a step in the loops window, and how it went |
 | `src/ui/SettingsDialog.*` | Settings window |
 | `src/ui/Theme.*` | Colours, fonts, style sheet |

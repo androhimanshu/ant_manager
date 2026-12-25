@@ -8,6 +8,7 @@
 #include "LoopsDialog.h"
 #include "IpHistoryDialog.h"
 #include "NetworkView.h"
+#include "RunHistoryDialog.h"
 #include "RunLoopDialog.h"
 #include "SettingsDialog.h"
 #include "Theme.h"
@@ -63,6 +64,7 @@ MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *ru
     build();
 
     m_manager->setCycleDelay(m_cfg.cycleDelay);
+    m_runner->setFailurePictures(m_cfg.failurePictures);
     m_renderTimer = new QTimer(this);
     m_renderTimer->setSingleShot(true);
     m_renderTimer->setInterval(40);
@@ -80,6 +82,10 @@ MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *ru
     connect(m_manager, &DeviceManager::ipHistoryChanged, this, [this] {
         if (m_ipHistory)
             m_ipHistory->reload();
+    });
+    connect(m_runner, &LoopRunner::historyChanged, this, [this] {
+        if (m_runHistory)
+            m_runHistory->reload();
     });
     connect(m_manager, &DeviceManager::batchFinished, this, &MainWindow::onBatch);
     connect(m_manager, &DeviceManager::touchFinished, this, &MainWindow::onTouch);
@@ -157,10 +163,21 @@ void MainWindow::build()
         m_ipHistory->raise();
         m_ipHistory->activateWindow();
     });
+    auto *runs = new QPushButton("RUN HISTORY");
+    runs->setToolTip("How the loops went, with a picture of the screen for those that failed");
+    connect(runs, &QPushButton::clicked, this, [this] {
+        if (!m_runHistory) {
+            m_runHistory = new RunHistoryDialog(this);
+            m_runHistory->setAttribute(Qt::WA_DeleteOnClose);
+        }
+        m_runHistory->show();
+        m_runHistory->raise();
+        m_runHistory->activateWindow();
+    });
     auto *loops = new QPushButton("LOOPS");
     loops->setToolTip("Lists of steps that run on a phone again and again");
     connect(loops, &QPushButton::clicked, this, [this] { openLoops({}); });
-    for (QPushButton *b : {m_copy, m_serverBtn, api, ips, loops, settings}) {
+    for (QPushButton *b : {m_copy, m_serverBtn, api, ips, runs, loops, settings}) {
         b->setObjectName("quiet");
         b->setCursor(Qt::PointingHandCursor);
         hdr->addWidget(b);
@@ -525,6 +542,7 @@ void MainWindow::openSettings()
     m_cfg.save();
     Sound::configure(m_cfg.sounds, m_cfg.soundVolume);
     m_manager->setCycleDelay(m_cfg.cycleDelay);
+    m_runner->setFailurePictures(m_cfg.failurePictures);
     m_timer->setInterval(m_cfg.pollInterval * 1000);
     m_soundBox->setChecked(m_cfg.sound);
     if (m_server->isRunning() && (oldHost != m_cfg.host || oldPort != m_cfg.port || oldKey != m_cfg.apiKey)) {

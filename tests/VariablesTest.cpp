@@ -59,7 +59,8 @@ void VariablesTest::stepsAreStored()
     LoopStep byNumber = step("tab");
     byNumber.from = "number";
     byNumber.index = 3;
-    for (const LoopStep &s : {step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", "")}) {
+    for (const LoopStep &s : {step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", ""),
+                              step("wait_battery", "50"), step("stop"), set("a", "Total:", "page")}) {
         const LoopStep back = LoopStep::fromJson(s.toJson());
         QCOMPARE(back.toJson(), s.toJson());
         QCOMPARE(back.describe(true), s.describe(true));
@@ -77,6 +78,9 @@ void VariablesTest::wrongStepsAreRefused()
     tab.index = 0;
     QVERIFY(!tab.problem().isEmpty());
     QVERIFY(!ifVariable("a", "equals", "1").problem().isEmpty());
+    QVERIFY(!step("wait_battery", "101").problem().isEmpty());
+    QVERIFY(!step("wait_battery", "low").problem().isEmpty());
+    QVERIFY(!set("a", "", "page").problem().isEmpty());
     // A variable that no step sets is likely a typo.
     const QList<LoopStep> steps{ifVariable("colour", "is", ""), step("end_if")};
     QVERIFY(loopOf(steps).problem().contains("colour"));
@@ -91,4 +95,74 @@ void VariablesTest::anIfSpansItsSteps()
     QVERIFY(is(l.span(1), 1, 5));
     QVERIFY(is(l.span(2), 2, 2));
     QVERIFY(is(l.span(6), 6, 1));
+}
+
+static void removeAll()
+{
+    for (const QString &name : LoopStore::names())
+        LoopStore::remove(name);
+}
+
+void VariablesTest::importAndExport()
+{
+    QString error;
+    Loop outer = loopOf({step("loop", "Inner"), step("type", "Grüße {x} \"quoted\""), step("command", "date")}, 3, "Outer");
+    outer.popups = QStringList{"No, thanks"};
+    QVERIFY(LoopStore::save(outer, &error));
+    QVERIFY(LoopStore::save(loopOf({step("swipe")}, 1, "Inner"), &error));
+    QVERIFY(LoopStore::save(loopOf({step("swipe")}, 1, "Unrelated"), &error));
+    const QByteArray file = LoopStore::toFile({"Outer"}, &error);
+    QVERIFY2(!file.isEmpty(), qPrintable(error));
+    QVERIFY(!file.contains("Unrelated"));
+
+    LoopStore::Imported in;
+    QVERIFY(LoopStore::fromFile(file, &in, &error));  // they are all there
+    QCOMPARE(in.same.size(), 2);
+    QVERIFY(in.added.isEmpty());
+    removeAll();
+    QVERIFY(LoopStore::fromFile(file, &in, &error));
+    QCOMPARE(LoopStore::names(), QStringList({"Inner", "Outer"}));
+    QCOMPARE(in.commands, 1);
+    Loop back;
+    QVERIFY(LoopStore::load("Outer", &back, &error));
+    QCOMPARE(back.toJson(), outer.toJson());
+    removeAll();
+}
+
+void VariablesTest::importRenames()
+{
+    QString error;
+    LoopStore::Imported in;
+    QVERIFY(LoopStore::save(loopOf({step("loop", "Inner")}, 1, "Outer"), &error));
+    QVERIFY(LoopStore::save(loopOf({step("swipe")}, 1, "Inner"), &error));
+    const QByteArray file = LoopStore::toFile({"Outer"}, &error);
+    QVERIFY(LoopStore::save(loopOf({step("wait")}, 9, "Inner"), &error));  // changed here since then
+    QVERIFY(LoopStore::save(loopOf({step("wait")}, 9, "Outer"), &error));
+    QVERIFY(LoopStore::fromFile(file, &in, &error));
+    QCOMPARE(LoopStore::names(), QStringList({"Inner", "Inner (2)", "Outer", "Outer (2)"}));
+    Loop l;
+    QVERIFY(LoopStore::load("Inner", &l, &error));
+    QCOMPARE(l.rounds, 9);  // not replaced
+    QVERIFY(LoopStore::load("Outer (2)", &l, &error));
+    QCOMPARE(l.steps[0].text, QString("Inner (2)"));  // the one it came with
+    removeAll();
+}
+
+void VariablesTest::wrongFilesAreRefused()
+{
+    LoopStore::Imported in;
+    const char *files[] = {"", "hello", "[]", "{}", R"({"loops": []})", R"({"loops": [{"name": "A", "steps": []}]})",
+                           R"({"loops": [{"name": "Good", "steps": [{"type": "swipe"}]}, {"name": "", "steps": [{"type": "swipe"}]}]})",
+                           R"({"loops": [{"name": "Good", "steps": [{"type": "swipe"}]}, {"name": "Bad", "steps": [{"type": "explode"}]}]})",
+                           R"({"loops": [{"name": "A", "steps": [{"type": "swipe"}]}, {"name": "A", "steps": [{"type": "swipe"}]}]})"};
+    for (const char *f : files) {
+        QString error;
+        QVERIFY2(!LoopStore::fromFile(f, &in, &error), f);
+        QVERIFY(!error.isEmpty());
+        QVERIFY(LoopStore::names().isEmpty());  // all or nothing
+    }
+    QString error;  // a loop file as it is in the folder
+    QVERIFY(LoopStore::fromFile(R"({"name": "Alone", "steps": [{"type": "swipe"}]})", &in, &error));
+    QCOMPARE(in.added, QStringList("Alone"));
+    removeAll();
 }

@@ -1,7 +1,8 @@
 """Chromium on a simulated phone: answers what the app sends with am and input.
 
 It knows one page, the "Checker", with a few texts. "Confirmed" appears a while
-after a tap on "Check transaction". What it was asked to do is noted in <serial>.calls.
+after a tap on "Check transaction". Addresses with "popup" show two pop-ups, one after
+the other, that nothing can be tapped behind. What it was asked to do is noted in <serial>.calls.
 """
 import json
 import os
@@ -53,6 +54,7 @@ def start(args):
     show(url, "about:blank")
     if url != "about:blank":
         write("tapped", 0)
+        write("popups", ["No thanks", "Close offer"] if "popup" in url else [])
         # The page loads while the app already goes on.
         sys.stdout.flush()
         if os.fork():
@@ -94,15 +96,26 @@ def broadcast(args):
                                  for i, t in enumerate(TABS)]))
     if command == "TAB":
         return switch(extras, text)
-    texts = ["Transaction hash", "Check transaction"]
+    if command == "AT":  # "Price" and its value are next to each other
+        beside = 860 < int(extras["y"]) < 940 and 1000 < int(extras["x"]) < 1080
+        return reply('text "$25.00" (not a button)' if beside else "page background (not a button)")
+    popups = read("popups", [])
+    texts = popups[:1] + ["Transaction hash", "Check transaction", "Balance: 12.50 EUR", "Price", "Your address: 203.0.113.7",
+                          "Close offer details"]
     tapped = read("tapped", 0)
     if tapped and time.time() - tapped > 1:
         texts.append("Confirmed")
-    known = any(text.lower() in t.lower() for t in texts)
+    found = [t for t in texts if t.lower() == text.lower()] + [t for t in texts if text.lower() in t.lower()]
+    known = bool(found)
     if command == "FIND":
-        return reply('540,900 button "%s" area 100,850 to 980,950 (880x100)' % text if known
+        top = 850 if not found or found[0] == "Price" else 1850
+        return reply('540,%d button "%s" area 100,%d to 980,%d (880x100)' % (top + 50, found[0], top, top + 100) if known
                      else 'error: "%s" was not found' % text)
     note(command.lower() + " " + text)
+    if command == "TAP" and popups and text:
+        if text.lower() != popups[0].lower():
+            return reply("error: cannot reach it, it stays covered")
+        write("popups", popups[1:])
     if command == "TAP":
         if text == "Check transaction":
             write("tapped", time.time())

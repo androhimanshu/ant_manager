@@ -30,6 +30,7 @@ Config Config::load()
     const QJsonObject sounds = o.value("sounds").toObject();
     for (auto it = sounds.begin(); it != sounds.end(); ++it)
         c.sounds.insert(it.key(), it.value().toString());
+    c.failurePictures = o.value("failure_pictures").toBool(c.failurePictures);
     c.autostartServer = o.value("autostart_server").toBool(c.autostartServer);
     return c;
 }
@@ -47,7 +48,7 @@ bool Config::save() const
                         {"api_key", apiKey},      {"cycle_delay", cycleDelay},
                         {"poll_interval", pollInterval}, {"sound", sound},
                         {"autostart_server", autostartServer},
-                        {"sound_volume", soundVolume}, {"sounds", chosen}};
+                        {"failure_pictures", failurePictures}, {"sound_volume", soundVolume}, {"sounds", chosen}};
     f.write(QJsonDocument(o).toJson());
     return true;
 }

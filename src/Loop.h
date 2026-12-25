@@ -10,12 +10,13 @@
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop, if, else, end_if
+    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop,
+    // wait_battery, stop, if, else, end_if
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command,
-    // variable
+    // variable, battery
     static const QStringList kChecks;
-    // text, add, list, command: where set gets the value from
+    // text, add, list, command, page: where set gets the value from
     static const QStringList kSources;
     static const QStringList kTabBy;  // text, number: how tab finds the tab
     static const QStringList kOnFail;  // stop, retry, skip
@@ -46,7 +47,13 @@ struct LoopStep {
     static bool isTime(const QTime &time, const QString &text, bool *valid = nullptr);
     // What an if has: some checks have no text, or an answer without waiting.
     bool checkHasText() const { return check != "front" && check != "failed"; }
-    bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable"; }
+    bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable" && check != "battery"; }
+    // set: reads its value from the page. The text is what is in front of it there.
+    bool isRead() const { return type == "set" && from == "page"; }
+    // The longest time limit that makes sense for this step.
+    int maxSeconds() const { return type == "wait_battery" ? 6 * 3600 : 3600; }
+    // Of a battery, such as "20" or "20%". 0 if it isn't 1 to 100.
+    static int toPercent(const QString &text);
     // Commands get variables from their environment instead of in their text, which
     // could then contain other commands.
     bool isTabNumber() const { return type == "tab" && from == "number"; }
@@ -78,6 +85,9 @@ struct Loop {
     int rounds = 1;           // 0 = until stopped
     double pause = 2;         // seconds between rounds
     QList<LoopStep> steps;
+    // Names of buttons, such as "No thanks", that are tapped whenever they show up.
+    QStringList popups;
+    static constexpr int kMaxPopups = 10, kMaxPopupText = 80;  // Chromium cuts longer names
 
     // How the steps are nested by if, else and end_if.
     struct Block {
@@ -116,5 +126,15 @@ QString collect(const QString &name, const QStringList &by, QMap<QString, Loop> 
 QStringList variables(const Loop &loop, const QMap<QString, Loop> &others);
 // Like Loop::problem(), but also checks the loops that it runs, and returns them in others.
 QString problem(const Loop &loop, const QStringList &known = {}, QMap<QString, Loop> *others = nullptr);
+// Loops as a file for another computer, with the loops that they run.
+QByteArray toFile(const QStringList &names, QString *error);
+struct Imported {
+    QStringList added, same;          // same: they were there already
+    QMap<QString, QString> renamed;   // from -> to, as another loop has the name
+    int commands = 0;                 // steps that run commands on this computer
+};
+// Adds the loops of such a file, or of one from directory(). Never replaces a loop.
+// Adds all of them or, if something is wrong, none.
+bool fromFile(const QByteArray &data, Imported *result, QString *error);
 QStringList runBy(const QString &name);  // the loops with a step that runs this one
 } // namespace LoopStore

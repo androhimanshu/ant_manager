@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -42,6 +43,9 @@ bool setAirplane(const QString &serial, bool on, QString *message);
 
 // The phone's own public IP, fetched on the phone (curl, else toybox nc).
 QString publicIp(const QString &serial, QString *error);
+
+// A PNG picture of the screen. Empty if it failed.
+QByteArray screenshot(const QString &serial, QString *error);
 
 bool connectDevice(QString address, QString *message);
 bool disconnectDevice(const QString &address, QString *message);

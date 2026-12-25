@@ -15,11 +15,20 @@ if [ "$1" = forward ]; then
   [ "$2" = --remove ] || cat "$ANT_FAKE_DIR/$serial.port"
   exit
 fi
+if [ "$1 $2" = "exec-out screencap" ]; then
+  echo "[Warning] Multiple displays were found."  # as some phones do
+  cat "$here/../screen.png"
+  exit
+fi
 [ "$1" = shell ] || exit 1
 sep=__ANT_SEP__
 case "$2" in
-  *getprop*) printf '%s\n' Fake $sep "Phone ${serial#FAKE}" $sep 14 $sep 34 $sep 0 $sep "  level: 80" $sep "USB powered: true" ;;
-  "settings get global airplane_mode_on") echo 0 ;;
+  *getprop*) printf '%s\n' Fake $sep "Phone ${serial#FAKE}" $sep 14 $sep 34 $sep "$(cat "$ANT_FAKE_DIR/$serial.airplane" 2>/dev/null || echo 0)" $sep "  level: $(cat "$ANT_FAKE_DIR/$serial.battery" 2>/dev/null || echo 80)" $sep "USB powered: true" ;;
+  "settings get global airplane_mode_on") cat "$ANT_FAKE_DIR/$serial.airplane" 2>/dev/null || echo 0 ;;
+  "cmd connectivity airplane-mode "*)
+    echo "airplane ${2##* }" >> "$ANT_FAKE_DIR/$serial.calls"
+    [ -e "$ANT_FAKE_DIR/$serial.stuck" ] && exit  # says nothing, does nothing
+    [ "${2##* }" = enable ] && echo 1 > "$ANT_FAKE_DIR/$serial.airplane" || echo 0 > "$ANT_FAKE_DIR/$serial.airplane" ;;
   *ipify*) ;;  # no internet
   *) ANT_FAKE_SERIAL=$serial PATH=$here/../shell:$PATH sh -c "$2" ;;
 esac

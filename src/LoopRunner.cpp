@@ -1,10 +1,14 @@
 #include "LoopRunner.h"
 
 #include "DeviceManager.h"
+#include "Adb.h"
 #include "IpHistory.h"
+#include "RunHistory.h"
 #include "Sound.h"
 
 #include <QDateTime>
+#include <QHostAddress>
+#include <QPoint>
 #include <QJsonArray>
 #include <QMutexLocker>
 #include <QProcess>
@@ -28,6 +32,10 @@ struct LoopRunner::Run {
     QString name;                // of the loop whose steps are running
     int skipped = 0;             // steps, in all loops
     std::atomic<bool> stop{false};
+    bool test = false;
+    QString stoppedBy;   // the step that stopped it
+    QStringList popups;  // of the loop that is running, and of those that run it
+    QDateTime started = QDateTime::currentDateTime();
     int round = 0;
     bool lastFailed = false;  // the last step of this round, not counting ifs, was skipped
     Variables::Map variables;
@@ -37,6 +45,8 @@ struct LoopRunner::Run {
 
 static constexpr int kRetries = 2;
 static constexpr int kRetryPauseMs = 1000;
+static constexpr int kPopupPauseMs = 600;    // for one to disappear
+static constexpr int kMaxPopupsAtOnce = 5;   // so that one that comes back can't block the loop
 static constexpr int kPollMs = 400;          // between two looks for a text
 static constexpr int kMinPauseMs = 500;      // so that a failing loop can't spin
 
@@ -55,7 +65,7 @@ LoopRunner::~LoopRunner()
     m_pool.waitForDone();
 }
 
-bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error, const Variables::Map &variables)
+bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error, const Variables::Map &variables, bool test)
 {
     QMap<QString, Loop> others;
     *error = LoopStore::problem(loop, variables.keys(), &others);
@@ -73,6 +83,7 @@ bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error, 
     run->names = LoopStore::variables(loop, others);
     run->name = loop.name;
     run->variables = variables;
+    run->test = test;
     {
         QMutexLocker l(&m_lock);
         if (m_runs.contains(serial)) {
@@ -202,6 +213,11 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
                                                       : QString();
         update(run, {{"doing", QString("\"" + loop.name + "\"" + rounds + step + ": " + changes["doing"].toString())}});
     };
+    const QStringList popups = run.popups;
+    for (const QString &p : loop.popups)
+        if (!run.popups.contains(p, Qt::CaseInsensitive))
+            run.popups << p;
+    const auto restore = qScopeGuard([&] { run.popups = popups; });
     while (!run.stop && error.isEmpty() && (rerun || loop.rounds == 0 || round < loop.rounds)) {
         const bool pause = round > 0 || rerun;
         if (rerun)
@@ -235,8 +251,22 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
                 rerun = true;
                 break;
             }
+            if (step.type == "stop") {
+                results[i] = "done";
+                run.stoppedBy = QString("step %1").arg(i + 1) + (inner ? " of \"" + loop.name + '"' : QString());
+                run.stop = true;
+                break;
+            }
+            // What a pop-up can get in the way of.
+            static const QStringList kTouches = {"tap", "tap_at", "swipe", "type", "wait_text"};
+            const bool touches = kTouches.contains(step.type) || step.isRead() || (step.type == "if" && step.check.endsWith("text"));
+            if (touches)
+                closePopups(run);
             QString why;
             Result r = runStep(run, step, &why);
+            // It can also appear in the middle of the step.
+            if (r == Result::Failed && touches && step.type != "if" && !run.stop && closePopups(run) > 0)
+                r = runStep(run, step, &why);
             for (int n = 0; r == Result::Failed && step.onFail == "retry" && n < kRetries; ++n) {
                 if (!sleep(run, kRetryPauseMs))
                     break;
@@ -308,10 +338,14 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
     const auto d = m_manager->get(run->serial);
     const QString title = d ? d->title() : run->serial;
     const QString summary = !error.isEmpty() ? "failed in " + error
-                            : stopped ? QString("stopped in round %1").arg(qMax(1, round))
+                            : stopped ? QString("stopped %1in round %2").arg(run->stoppedBy.isEmpty() ? QString() : "by " + run->stoppedBy + ' ').arg(qMax(1, round))
                                       : QString("finished, %1 round%2").arg(round).arg(round == 1 ? "" : "s");
     const QString extra = (reruns ? QString(", rerun %1 time%2").arg(reruns).arg(reruns == 1 ? "" : "s") : QString())
                           + (skipped ? QString(", %1 skipped").arg(skipped) : QString());
+    // Before the loop counts as ended, as the next one could change the screen.
+    if (!run->test)
+        remember(*run, progress, !error.isEmpty() ? "failed" : stopped ? "stopped" : "finished",
+                 summary.left(1).toUpper() + summary.mid(1) + extra);
     update(*run, {{"running", false}, {"ok", ok}, {"pausing", false}, {"results", QJsonArray::fromStringList(progress.results)}, {"stopped", stopped},
                   {"doing", QString(summary.left(1).toUpper() + summary.mid(1) + extra)},
                   {"error", error.isEmpty() ? QJsonValue() : QJsonValue(error)},
@@ -324,6 +358,33 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                                QString("%1: loop \"%2\" %3%4").arg(title, loop.name, summary, extra));
     if (!stopped)
         emit finished(run->serial, ok);
+}
+
+void LoopRunner::remember(const Run &run, const Progress &progress, const QString &result, const QString &summary)
+{
+    const auto d = m_manager->get(run.serial);
+    RunHistory::Entry e;
+    e.started = run.started;
+    e.ended = QDateTime::currentDateTime();
+    e.loop = run.loop.name;
+    e.serial = run.serial;
+    e.phone = d ? d->title() : run.serial;
+    e.result = result;
+    e.round = progress.round;
+    e.rounds = run.loop.rounds;
+    e.skipped = run.skipped;
+    e.summary = summary;
+    QByteArray picture;
+    QString error;
+    // The phone can have been unplugged, which is then why it failed.
+    if (result == "failed" && m_failurePictures && d && d->online())
+        picture = Adb::screenshot(run.serial, &error);
+    if (!error.isEmpty())
+        emit m_manager->logMessage("info", QString("%1: no picture of the failure, %2").arg(e.phone, error));
+    error.clear();
+    if (!RunHistory::add(e, picture, &error))
+        emit m_manager->logMessage("fault", "The run history could not be saved: " + error);
+    emit historyChanged();
 }
 
 // ----------------------------------------------------------------- steps
@@ -364,6 +425,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return runLoop(run, step, error);
     if (step.type == "tab")
         return switchTab(run, step, error);
+    if (step.type == "wait_battery")
+        return waitForBattery(run, step, error);
     if (step.type == "store_ip")
         return storeIp(run, error);
     if (step.type == "sound")
@@ -444,6 +507,119 @@ LoopRunner::Result LoopRunner::storeIp(Run &run, QString *error)
     return Result::Ok;
 }
 
+int LoopRunner::closePopups(Run &run)
+{
+    int closed = 0;
+    for (int i = 0; i < run.popups.size() && closed < kMaxPopupsAtOnce && !run.stop; ++i) {
+        const QString text = run.popups[i];
+        int status = 0;
+        const QJsonObject r = m_manager->touch(run.serial, "find", {{"text", text}}, "loop", &status);
+        const QJsonObject e = r.value("elements").toArray().first().toObject();
+        // Only a button with exactly this name. "Close" is not "Close account".
+        if (e.value("name").toString().compare(text.simplified(), Qt::CaseInsensitive) != 0
+            || e.value("state").toString() != "visible" || e.value("disabled").toBool())
+            continue;
+        QString error;
+        if (touch(run, "tap", {{"text", text}}, &error) != Result::Ok)
+            continue;
+        ++closed;
+        emit m_manager->logMessage("info", QString("%1: closed a pop-up with \"%2\"").arg(run.serial, text));
+        sleep(run, kPopupPauseMs);
+        i = -1;  // another one can have been behind it
+    }
+    return closed;
+}
+
+LoopRunner::Result LoopRunner::waitForBattery(Run &run, const LoopStep &step, QString *error)
+{
+    const int wanted = LoopStep::toPercent(step.text);
+    QElapsedTimer t;
+    t.start();
+    int level = -1;
+    do {
+        const auto d = m_manager->get(run.serial);
+        if (!d || !d->online())
+            return Result::PhoneGone;
+        level = d->battery;
+        if (level >= wanted)
+            return Result::Ok;
+    } while (sleep(run, 500) && t.elapsed() < step.seconds * 1000);
+    *error = QString("gave up after %1 s, the battery %2").arg(step.seconds).arg(level < 0 ? QString("level is unknown")
+                                                                                          : QString("is at %1%").arg(level));
+    return Result::Failed;
+}
+
+// Loops don't get to know addresses of the network: see "Read from the page" in the user guide.
+static bool hasIpAddress(const QString &text)
+{
+    static const QRegularExpression v4("(?<![\\d.])(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?![\\d.]*\\d)");
+    static const QRegularExpression v6("[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*");
+    if (text.contains(v4))
+        return true;
+    for (auto it = v6.globalMatch(text); it.hasNext();) {
+        const QString part = it.next().captured();
+        if (part.size() > 5 && QHostAddress(part).protocol() == QAbstractSocket::IPv6Protocol)
+            return true;
+    }
+    return false;
+}
+
+LoopRunner::Result LoopRunner::readPage(Run &run, const LoopStep &step, QString *error, QString *value)
+{
+    const QString label = step.text.simplified();
+    // The value on its own: what separates it from its label is not part of it.
+    const auto plain = [](const QString &s) {
+        static const QRegularExpression separator("^[\\s:=]+");
+        return QString(s).remove(separator).simplified();
+    };
+    QElapsedTimer t;
+    t.start();
+    do {
+        const auto d = m_manager->get(run.serial);
+        if (!d || !d->online())
+            return Result::PhoneGone;
+        int status = 0;
+        const QJsonObject r = m_manager->touch(run.serial, "find", {{"text", step.text}}, "loop", &status);
+        const QJsonObject e = r.value("elements").toArray().first().toObject();
+        *error = r.value("error").toString();
+        if (!e.isEmpty() && e.value("state").toString() != "hidden") {
+            const QString name = e.value("name").toString().simplified();
+            const qsizetype at = name.indexOf(label, 0, Qt::CaseInsensitive);
+            *value = plain(at < 0 ? name : name.mid(at + label.size()));
+            // The value can also be an element of its own, to the right. Not below: that
+            // could be something else, and a wrong value is worse than none.
+            const QJsonObject box = e.value("areas").toArray().first().toObject();
+            if (value->isEmpty() && e.value("state").toString() == "visible") {
+                const int y = (box["top"].toInt() + box["bottom"].toInt()) / 2, right = box["right"].toInt();
+                QList<QPoint> points;
+                for (int dx : {20, 60, 140, 260, 420, 620})
+                    points << QPoint(right + dx, y);
+                static const QRegularExpression what("^(?!Chromium )[^\"]* \"(.*)\"(?: \\([^\"]*\\))?$");
+                for (const QPoint &p : std::as_const(points)) {
+                    if (run.stop || !value->isEmpty())
+                        break;
+                    const QJsonObject there = m_manager->touch(run.serial, "at", {{"x", QString::number(p.x())}, {"y", QString::number(p.y())}},
+                                                               "loop", &status);
+                    const QString text = what.match(there.value("reply").toString()).captured(1).simplified();
+                    if (!text.contains(label, Qt::CaseInsensitive))
+                        *value = plain(text);
+                }
+            }
+            if (hasIpAddress(*value)) {
+                value->clear();
+                *error = "it is an IP address, which loops can't read";
+                return Result::Failed;
+            }
+            if (!value->isEmpty())
+                return Result::Ok;
+            *error = e.value("state").toString() == "visible" ? "the page shows it, but no text after it"
+                                                              : "there is no text right after it, and what is next to it can only be read on the screen";
+        }
+    } while (sleep(run, kPollMs) && t.elapsed() < step.seconds * 1000);
+    *error = QString("gave up after %1 s, %2").arg(step.seconds).arg(*error);
+    return Result::Failed;
+}
+
 LoopRunner::Result LoopRunner::set(Run &run, const LoopStep &step, QString *error)
 {
     const QString name = step.name.toLower();
@@ -457,6 +633,10 @@ LoopRunner::Result LoopRunner::set(Run &run, const LoopStep &step, QString *erro
         }
         Variables::toNumber(step.text, &more);
         value = Variables::fromNumber(number + more);
+    } else if (step.isRead()) {
+        const Result r = readPage(run, step, error, &value);
+        if (r != Result::Ok)
+            return r;
     } else if (step.from == "command") {
         const Result r = command(run, step, error, &value);
         if (r != Result::Ok)
@@ -482,6 +662,10 @@ LoopRunner::Result LoopRunner::condition(Run &run, const LoopStep &step, QString
         return answer(LoopStep::isTime(QTime::currentTime(), step.text));
     if (step.check == "command")
         return command(run, step, error);
+    if (step.check == "battery") {
+        const auto d = m_manager->get(run.serial);
+        return answer(d && d->battery >= 0 && d->battery < LoopStep::toPercent(step.text));
+    }
     if (step.check == "variable")
         return answer(Variables::compare(values(run).value(step.name.toLower()), step.compare, step.text));
     return waitFor(run, step.check, step.text, step.seconds, error);

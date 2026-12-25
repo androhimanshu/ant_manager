@@ -23,7 +23,7 @@ private:
     QLineEdit *m_host, *m_key;
     QSpinBox *m_port, *m_poll;
     QDoubleSpinBox *m_delay;
-    QCheckBox *m_sound, *m_auto;
+    QCheckBox *m_sound, *m_auto, *m_pictures;
     QSlider *m_volume;
     QHash<QString, SoundPicker *> m_sounds;  // by event id
 };

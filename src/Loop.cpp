@@ -13,16 +13,17 @@
 #include <QUrl>
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
-                                      "command", "sound", "set", "store_ip", "tab", "rerun", "loop", "if", "else", "end_if"};
+                                      "command", "sound", "set", "store_ip", "tab", "rerun", "loop",
+                                      "wait_battery", "stop", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
-                                       "front", "failed", "round", "time", "command", "variable"};
-const QStringList LoopStep::kSources = {"text", "add", "list", "command"};
+                                       "front", "failed", "round", "time", "command", "variable", "battery"};
+const QStringList LoopStep::kSources = {"text", "add", "list", "command", "page"};
 const QStringList LoopStep::kTabBy = {"text", "number"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
 
 static constexpr int kMaxText = 500;     // see Touch.cpp
 static constexpr int kMaxUrl = 4000;
-static constexpr int kMaxSeconds = 3600;
+static constexpr int kMaxPause = 3600;
 
 static QString secondsText(double s) { return QString::number(s) + (s == 1 ? " second" : " seconds"); }
 
@@ -81,6 +82,13 @@ bool LoopStep::isTime(const QTime &time, const QString &text, bool *valid)
     return ok && (from < to ? time >= from && time < to : time >= from || time < to);
 }
 
+int LoopStep::toPercent(const QString &text)
+{
+    static const QRegularExpression rx("^\\s*(\\d{1,3})\\s*%?\\s*$");
+    const int n = rx.match(text).captured(1).toInt();
+    return n <= 100 ? n : 0;
+}
+
 bool LoopStep::isWebsite(const QString &url)
 {
     return url.startsWith("https://", Qt::CaseInsensitive) || url.startsWith("http://", Qt::CaseInsensitive);
@@ -103,6 +111,8 @@ QString LoopStep::describe(bool showTyped) const
             return "Add " + text + " to " + n;
         if (from == "list")
             return "Set " + n + (showTyped ? " to the next of " + q : QString(" to the next of a list"));
+        if (from == "page")
+            return "Set " + n + " to what the page shows after " + q;
         if (from == "command")
             return "Set " + n + (showTyped ? " to the output of " + q : QString(" to the output of a command"));
         return "Set " + n + (showTyped ? " to " + q : QString());
@@ -125,6 +135,10 @@ QString LoopStep::describe(bool showTyped) const
         return QString("Switch to tab %1").arg(index);
     if (type == "tab")
         return "Switch to the tab with " + q + (index > 1 ? QString(" (match %1)").arg(index) : QString());
+    if (type == "stop")
+        return "Stop the loop";
+    if (type == "wait_battery")
+        return "Wait until the battery has " + QString(text).remove('%').trimmed() + "%";
     if (type == "store_ip")
         return "Store the public IP";
     if (type == "wait")
@@ -140,6 +154,8 @@ QString LoopStep::describe(bool showTyped) const
             return "If the step before failed";
         if (check == "round")
             return "If the round is " + text;
+        if (check == "battery")
+            return "If the battery is below " + QString(text).remove('%').trimmed() + "%";
         if (check == "time")
             return "If the time is " + text;
         if (check == "variable") {
@@ -206,7 +222,7 @@ QString LoopStep::problem(bool isExpanded) const
             return "the address must start with https:// or http://";
     }
     if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || (type == "if" && checkHasText()) || type == "command" || type == "set"
+        || (type == "if" && checkHasText()) || type == "command" || type == "set" || type == "wait_battery"
         || (type == "tab" && !isTabNumber())) {
         const bool mayBeEmpty = (type == "if" && check == "variable") || (type == "set" && from == "text")
                                 || (type == "set" && from == "list" && isExpanded);
@@ -239,6 +255,8 @@ QString LoopStep::problem(bool isExpanded) const
     bool valid = true;
     if (!open && type == "if" && check == "round" && (isRound(1, text, &valid), !valid))
         return "the round must look like 1, 4-6 or every 10";
+    if (!open && (type == "wait_battery" || (type == "if" && check == "battery")) && toPercent(text) == 0)
+        return "the battery level must be 1 to 100";
     if (!open && type == "if" && check == "time" && (isTime({}, text, &valid), !valid))
         return "the time must look like 09:00-17:30";
     if (!open && type == "if" && check.endsWith("site")) {
@@ -272,8 +290,8 @@ QString LoopStep::problem(bool isExpanded) const
         return "the number of swipes must be 1 to 100";
     if (type == "key" && key != "back" && key != "enter")
         return "the key must be back or enter";
-    if ((type == "wait" || type == "open" || type == "tab" || type == "if" || isCommand() || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= kMaxSeconds))
-        return QString("the time must be 0 to %1 seconds").arg(kMaxSeconds);
+    if ((type == "wait" || type == "open" || type == "tab" || type == "if" || isCommand() || isRead() || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= maxSeconds()))
+        return QString("the time must be 0 to %1 seconds").arg(maxSeconds());
     return {};
 }
 
@@ -281,7 +299,7 @@ QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
     if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set" || type == "loop"
+        || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set" || type == "loop" || type == "wait_battery"
         || (type == "tab" && !isTabNumber()))
         o["text"] = text;
     if (type == "if")
@@ -306,7 +324,7 @@ QJsonObject LoopStep::toJson() const
         o["count"] = count;
     if (type == "key")
         o["key"] = key;
-    if (type == "wait" || type == "open" || type == "tab" || (type == "if" && checkWaits()) || isCommand()
+    if (type == "wait" || type == "open" || type == "tab" || (type == "if" && checkWaits()) || isCommand() || isRead()
         || type.startsWith("wait_"))
         o["seconds"] = seconds;
     if (onFail != "stop" && !isBlock())
@@ -411,8 +429,17 @@ QString Loop::stepsProblem() const
         return QString("the loop has more than %1 steps").arg(kMaxSteps);
     if (rounds < 0 || rounds > kMaxRounds)
         return QString("rounds must be 0 to %1").arg(kMaxRounds);
-    if (!(pause >= 0 && pause <= kMaxSeconds))
-        return QString("the pause must be 0 to %1 seconds").arg(kMaxSeconds);
+    if (!(pause >= 0 && pause <= kMaxPause))
+        return QString("the pause must be 0 to %1 seconds").arg(kMaxPause);
+    if (popups.size() > kMaxPopups)
+        return QString("the loop closes more than %1 pop-ups").arg(kMaxPopups);
+    for (const QString &p : popups) {
+        if (p.trimmed().isEmpty() || p.size() > kMaxPopupText)
+            return QString("the button of a pop-up must have 1 to %1 characters").arg(kMaxPopupText);
+        for (const QChar c : p)
+            if (c.category() == QChar::Other_Control)
+                return "the button of a pop-up must be a single line";
+    }
     const QList<Block> nested = blocks();
     for (int i = 0; i < steps.size(); ++i) {
         const QString p = steps[i].problem().isEmpty() ? nested[i].problem : steps[i].problem();
@@ -440,7 +467,10 @@ QJsonObject Loop::toJson() const
     QJsonArray a;
     for (const LoopStep &s : steps)
         a.append(s.toJson());
-    return {{"name", name}, {"rounds", rounds}, {"pause", pause}, {"steps", a}};
+    QJsonObject o{{"name", name}, {"rounds", rounds}, {"pause", pause}, {"steps", a}};
+    if (!popups.isEmpty())
+        o["popups"] = QJsonArray::fromStringList(popups);
+    return o;
 }
 
 Loop Loop::fromJson(const QJsonObject &o)
@@ -451,6 +481,8 @@ Loop Loop::fromJson(const QJsonObject &o)
     l.pause = o.value("pause").toDouble(2);
     for (const auto &v : o.value("steps").toArray())
         l.steps << LoopStep::fromJson(v.toObject());
+    for (const auto &v : o.value("popups").toArray())
+        l.popups << v.toString();
     return l;
 }
 
@@ -580,6 +612,106 @@ QString problem(const Loop &loop, const QStringList &known, QMap<QString, Loop> 
     if (others)
         *others = found;
     return p;
+}
+
+static constexpr const char *kFileKey = "ant_manager_loops";
+
+QByteArray toFile(const QStringList &names, QString *error)
+{
+    QStringList todo = names, done;
+    QJsonArray loops;
+    while (!todo.isEmpty()) {
+        const QString name = todo.takeFirst();
+        if (done.contains(name))
+            continue;
+        done << name;
+        Loop loop;
+        if (!load(name, &loop, error)) {
+            if (names.contains(name))
+                return {};
+            continue;  // a step runs a loop that is missing here too
+        }
+        loops.append(loop.toJson());
+        for (const LoopStep &s : std::as_const(loop.steps))
+            if (s.type == "loop" && !s.text.isEmpty())
+                todo << s.text;
+    }
+    error->clear();
+    return QJsonDocument(QJsonObject{{kFileKey, 1}, {"loops", loops}}).toJson();
+}
+
+static QString freeName(const QString &name, const QStringList &taken)
+{
+    for (int i = 2;; ++i) {
+        const QString end = QString(" (%1)").arg(i), other = name.left(60 - end.size()).trimmed() + end;
+        if (!taken.contains(other, Qt::CaseInsensitive))
+            return other;
+    }
+}
+
+bool fromFile(const QByteArray &data, Imported *result, QString *error)
+{
+    *result = {};
+    QJsonParseError e;
+    const QJsonDocument doc = QJsonDocument::fromJson(data, &e);
+    const QJsonObject o = doc.object();
+    QJsonArray list = o.value("loops").toArray();
+    if (o.value("steps").isArray())
+        list = {o};
+    if (list.isEmpty()) {
+        *error = e.error != QJsonParseError::NoError ? "it is damaged, or not a file with loops: " + e.errorString()
+                                                     : QString("there are no loops in it");
+        return false;
+    }
+    QList<Loop> loops;
+    QStringList inFile;
+    for (const QJsonValue &v : std::as_const(list)) {
+        const Loop loop = Loop::fromJson(v.toObject());
+        *error = nameProblem(loop.name);
+        if (error->isEmpty() && inFile.contains(loop.name, Qt::CaseInsensitive))
+            *error = "it is in the file twice";
+        if (error->isEmpty())
+            *error = loop.stepsProblem();
+        if (!error->isEmpty()) {
+            *error = "the loop \"" + loop.name.left(60) + "\" can't be used: " + *error;
+            return false;
+        }
+        inFile << loop.name;
+        loops << loop;
+    }
+    const QStringList before = names();
+    QStringList taken = before + inFile;
+    QList<Loop> added;
+    for (Loop &loop : loops) {
+        Loop there;
+        QString ignored;
+        if (before.contains(loop.name) && load(loop.name, &there, &ignored) && there.toJson() == loop.toJson()) {
+            result->same << loop.name;
+            continue;
+        }
+        if (before.contains(loop.name, Qt::CaseInsensitive)) {
+            const QString name = freeName(loop.name, taken);
+            taken << name;
+            result->renamed[loop.name] = name;
+            loop.name = name;
+        }
+        added << loop;
+    }
+    for (Loop &loop : added) {
+        for (LoopStep &s : loop.steps) {
+            if (s.type == "loop")
+                s.text = result->renamed.value(s.text, s.text);
+            result->commands += s.isCommand();
+        }
+        if (!save(loop, error)) {
+            for (const QString &name : std::as_const(result->added))
+                remove(name);
+            *result = {};
+            return false;
+        }
+        result->added << loop.name;
+    }
+    return true;
 }
 
 QStringList runBy(const QString &name)

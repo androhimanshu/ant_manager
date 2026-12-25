@@ -9,11 +9,14 @@
 #include <QObject>
 #include <QPoint>
 
+#include <functional>
 #include <memory>
 
 class LoopsDialog;
 class QListWidget;
+class PhoneScreen;
 class QPushButton;
+class ScreenPicker;
 class StepList;
 
 // Edits and runs loops in the LOOPS window, with the mouse and keyboard.
@@ -36,6 +39,16 @@ private slots:
     void duplicate();
     void keys();
     void limit();
+    void undoAndRedo();
+    void undoTyping();
+    void undoSettings();
+    void pickElement();
+    void pickPoint();
+    void pickText();
+    void addByPicking();
+    void popups();
+    void newSteps();
+    void runHistory();
     void addEqual();
     void rerunHasNoTest();
     void marks();
@@ -43,6 +56,8 @@ private slots:
     void renamedInOthers();
 
 private:
+    // Does this in the window that PICK FROM SCREEN opens, once it has the screen.
+    void inPicker(const std::function<void(ScreenPicker *, PhoneScreen *)> &what);
     QPushButton *button(const QString &text) const;
     void add(const QString &name);
     void addExample();

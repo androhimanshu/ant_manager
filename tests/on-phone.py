@@ -22,7 +22,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "build", "ant-manager")
-PAGE = "http://localhost:8123/"
+PAGE = "http://localhost:8123/?%d" % time.time()  # so that Chromium takes no old copy
 NOTES = "/tmp/ant-example.txt"  # where the examples write; the tests use a file of their own
 
 
@@ -194,6 +194,38 @@ class Phone:
         self.check("adb in a command reaches this phone", rounds[0][at + 3] == "yes", rounds)
         self.check("If gets it in a command", rounds[0][at + 6] == "yes", rounds)
 
+    def reading(self):
+        """Reads from the page, closes the pop-up, stops itself, and looks at the battery."""
+        self.save("Reading", [
+            OPEN, {"type": "tap", "text": "Your name"}, {"type": "type", "text": "Asha"}, {"type": "tap", "text": "Send form"},
+            {"type": "wait_text", "text": "Thank you", "seconds": 10},
+            set_variable("who", "Thank you,", "page"), set_variable("price", "Price", "page"),
+            *variable_is("who", "is", "Asha!"), *variable_is("price", "is", "25.00 EUR"),
+            {"type": "if", "check": "battery", "text": "1"}, {"type": "end_if"},
+            {"type": "wait_battery", "text": "1", "seconds": 5}, {"type": "stop"}, {"type": "swipe", "direction": "up", "count": 1},
+        ], 1)
+        path = os.path.join(self.folder, "config/ant_manager/loops/Reading.json")
+        with open(path) as f:
+            loop = json.load(f)
+        with open(path, "w") as f:
+            json.dump(dict(loop, popups=["Close offer"]), f)
+        for i in range(4):  # the pop-up comes at random
+            rounds, doing = self.run("Reading", 1)
+            r = rounds[0] if rounds else []
+            self.check("Reading, pop-ups and stop, run %d" % (i + 1), "Stopped by step 17" in doing, doing)
+            if "Stopped by" in doing:
+                self.check("the text next to a label is read", r[7] == "yes", r)
+                self.check("a value in an element of its own is read", r[10] == "yes", r)
+                self.check("the battery isn't below 1%", r[13] == "no", r)
+        self.save("Fails", [OPEN, {"type": "tap", "text": "Close offer", "on_fail": "skip"},
+                            {"type": "tab", "from": "text", "text": "nowhere.example", "index": 1, "seconds": 5}])
+        self.run("Fails", 1)
+        with open(os.path.join(self.folder, "data/ant_manager/runs/runs.json")) as f:
+            last = json.load(f)[-1]
+        picture = os.path.join(self.folder, "data/ant_manager/runs", last["id"] + ".jpg")
+        self.check("a failure is in the history, with a picture",
+                   last["result"] == "failed" and last["picture"] and os.path.getsize(picture) > 10000, last)
+
     def examples(self):
         names = {}
         for path in glob.glob(os.path.join(ROOT, "examples/loops/Example *.json")):
@@ -259,6 +291,7 @@ def main():
         phone.tabs()
         phone.loops()
         phone.serial_no()
+        phone.reading()
         phone.examples()
     finally:
         for p in started:

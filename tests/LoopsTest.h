@@ -40,8 +40,19 @@ private slots:
     void openGoesBackToItsTab();
     void sounds();
     void onSeveralPhones();
+    void readFromPage_data();
+    void readFromPage();
+    void readWaits();
+    void popups();
+    void popupsOfAnotherLoop();
+    void battery();
+    void waitForBattery();
+    void stopStep();
+    void history();
+    void historyIsLimited();
 
 private:
+    void setBattery(int level);
     std::unique_ptr<DeviceManager> m_manager;
     std::unique_ptr<PageWatcher> m_watcher;
     std::unique_ptr<LoopRunner> m_runner;

@@ -201,6 +201,30 @@ QString publicIp(const QString &serial, QString *error)
     return {};
 }
 
+QByteArray screenshot(const QString &serial, QString *error)
+{
+    QProcess p;
+    p.start(path(), {"-s", serial, "exec-out", "screencap", "-p"});
+    if (!p.waitForStarted(5000)) {
+        *error = "adb not found";
+        return {};
+    }
+    if (!p.waitForFinished(10000)) {
+        p.kill();
+        p.waitForFinished(1000);
+        *error = "the phone did not send its screen in time";
+        return {};
+    }
+    const QByteArray data = p.readAllStandardOutput();
+    // Some phones print a warning before the picture.
+    const qsizetype start = data.indexOf("\x89PNG");
+    if (start < 0) {
+        *error = "the phone did not send its screen";
+        return {};
+    }
+    return data.mid(start);
+}
+
 bool connectDevice(QString address, QString *message)
 {
     if (!address.contains(':'))

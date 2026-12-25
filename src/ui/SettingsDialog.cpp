@@ -48,6 +48,10 @@ SettingsDialog::SettingsDialog(const Config &cfg, QWidget *parent) : QDialog(par
     f->addRow("Cycle wait", m_delay);
     f->addRow("Check phones every", m_poll);
     f->addRow("", m_auto);
+    m_pictures = new QCheckBox("Keep a picture of the screen when a loop fails");
+    m_pictures->setToolTip("For the run history. The pictures stay on this computer.");
+    m_pictures->setChecked(cfg.failurePictures);
+    f->addRow("", m_pictures);
 
     f->addRow(makeLegend("Sounds", 10, Theme::LegendDim));
     f->addRow("", m_sound);
@@ -96,4 +100,5 @@ void SettingsDialog::apply(Config &cfg) const
         if (m_sounds[e.id]->value() != e.standard)
             cfg.sounds.insert(e.id, m_sounds[e.id]->value());
     cfg.autostartServer = m_auto->isChecked();
+    cfg.failurePictures = m_pictures->isChecked();
 }

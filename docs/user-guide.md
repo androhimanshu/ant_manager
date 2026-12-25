@@ -85,6 +85,7 @@ The header shows how many phones are online and in airplane mode, the server add
 | COPY URL | Copies the server address |
 | STOP SERVER / START SERVER | Turns the API server off or on. The dashboard keeps working either way. |
 | API HELP | Shows ready-to-use `curl` commands with your address, key and a real serial |
+| RUN HISTORY | Shows [how loops went](#run-history) |
 | LOOPS | Opens [loops](#loops) |
 | SETTINGS | Opens [Settings](#settings) |
 
@@ -223,11 +224,15 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Switch to a tab | Shows another open tab, found by a part of its address or title, or by its number in the tab overview. **PICK FROM OPEN TABS** lists them. |
 | Set a variable | Keeps a value for other steps. See [Variables](#variables). |
 | Store IP | Adds the phone's public IP to the [IP history](#ip-history) |
+| Wait for the battery | Waits until the phone's battery has reached a level, for up to 6 hours |
+| Stop the loop | Ends the run here, also that of a loop that runs this one. Use it in an If. |
 | Rerun the loop | Starts the loop again from the first step. See below. |
 | Run another loop | Runs another saved loop and waits until it has finished. See below. |
 | If / else | Runs different steps depending on the page. See below. |
 
 **To rearrange steps,** drag them, or use **UP** and **DOWN** (Alt+Up, Alt+Down). While you drag, the other steps slide apart to show where it will land; Esc puts it back. Dragging an **If** takes along everything in it. Its **Else** and **End if** move alone, so that you can change which steps belong to it.
+
+**UNDO** and **REDO** (Ctrl+Z, Ctrl+Shift+Z) go back and forth through all changes of the loop since you opened it, also after saving. Typing in one field counts as one change.
 
 **DUPLICATE** (Ctrl+D) adds a copy of the step below it. For an If, it copies the whole If with the steps in it.
 
@@ -241,7 +246,9 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 - A run uses the loops as they were saved when it started.
 - When you rename a loop, the loops that run it are updated.
 
-**PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
+**PICK FROM SCREEN** shows a picture of the phone's screen. Click what the step should use; the list next to it also has what is off screen. For a tap, what can be tapped has a frame, and the right **Match** is filled in. Something without a text is tapped by its place instead. For the steps that need a text, you can click any text on the page. **READ AGAIN** takes a new picture after you changed something on the phone. **ADD STEP → Tap something on the screen…** adds a tap this way.
+
+**Close pop-ups** has the buttons of pop-ups that can get in the way, such as `No thanks; Close offer`. Before each step that taps, types, swipes or looks for a text, the loop taps those that are on the screen. If a step fails and a pop-up turns out to be there, it closes it and tries the step again. The text must be the whole text of the button, so `Close` doesn't tap `Close account`; capitals don't matter. Loops that this one runs do the same. Each text takes a moment to look for, so list only what you need.
 
 **Switch to a tab** finds only tabs that are open: the incognito ones if you are in incognito, else the others. Prefer the address, as numbers change when tabs are opened or closed. A tab that wasn't used for a while loads again, so add a **Wait for** step. The next **Open an address** goes back to the loop's own tab first. This step needs a Chromium build with the `TAB` command.
 
@@ -276,11 +283,12 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | The round is | It is one of the rounds, such as `1`, `4-6` or `every 10`. Separate several with commas. |
 | The time is | This computer's clock is in the range, such as `09:00-17:30` or `22:00-06:00`. The end isn't included. |
 | A command succeeds | A [command](#commands) ends with exit code 0 |
+| The battery is below | The phone's battery has less than this percentage. If the level is unknown, the answer is no. |
 | A variable | A [variable](#variables) compares to a value in the way you choose, such as **is at least** `5` |
 
 To need two conditions at once, put an If inside another If.
 
-A new page takes a moment to open, so the If waits for its condition for up to **Wait up to**, 5 seconds by default. As soon as it is true, the steps under If run. If it isn't true by then, the steps under Else run. The whole time passes before every Else, so shorten it if that is too slow. The step before, the round and the time are answered at once, and a command when it ends.
+A new page takes a moment to open, so the If waits for its condition for up to **Wait up to**, 5 seconds by default. As soon as it is true, the steps under If run. If it isn't true by then, the steps under Else run. The whole time passes before every Else, so shorten it if that is too slow. The step before, the round, the time and the battery are answered at once, and a command when it ends.
 
 **ADD STEP → If the site is not in a list** adds an If that is set up for leaving unexpected sites:
 
@@ -304,7 +312,10 @@ A variable keeps a value under a name. **Set a variable** gives it one:
 | This text | The text. It can contain other variables. |
 | Its value plus a number | The old value plus the number. Use it to count. Without a value yet, it starts at 0. A negative number subtracts. |
 | The next of a list | One item of a list separated by commas: the first in round 1, the second in round 2, and so on. After the last it starts again. |
+| What the page shows | The text after another text on the page. See below. |
 | The output of a command | What a [command](#commands) writes. If the command fails, the variable keeps its old value and the step fails. |
+
+**What the page shows** reads a price, a status or a result. In **After**, enter the text in front of it: if the page shows `Total: 25 EUR`, then `Total:` gives `25 EUR`. If nothing follows in the same text, it takes the text to the right of it on the same line, which has to be on the screen. It never takes what is below. The step waits until there is a value and fails if none comes within **Give up after**. Check with **TEST THIS STEP** that it reads what you expect. Chromium cuts texts after 80 characters. What was typed into a text box can't be read, and a value with an IP address is refused.
 
 To use a value, write the name in braces in the text of any other step, or press **INSERT VARIABLE**. For example, with a variable `city`:
 
@@ -379,6 +390,10 @@ mkdir -p ~/.config/ant_manager/loops && cp -n examples/loops/*.json ~/.config/an
 
 The page behaves at random, so the rounds take different paths.
 
+### Import and export
+
+**EXPORT** saves this loop, or all loops, to a file. Loops that they run are included. **IMPORT** adds the loops of such a file. It never replaces a loop that you have: if yours is different, the new one is called `Name (2)`. Read imported loops before you start them, as they can [run commands](#commands) on your computer. The file has everything in the steps, also typed text.
+
 ### Running
 
 While a loop runs, the window shows how far it is:
@@ -403,6 +418,14 @@ You don't need the LOOPS window to run a saved loop:
 Every phone runs the loop at its own pace. If it fails on one, the others go on. Phones can run different loops too, but only one each. To see the steps of a run, open **LOOPS** and choose the phone.
 
 **STOP** lets the current step finish first. Closing the app stops all loops. Changing a loop doesn't affect one that is running.
+
+### Run history
+
+**RUN HISTORY** in the main window lists the last 200 runs: when, which loop and phone, how long it took, and how it went. For a run that failed, it shows the reason and a picture of the phone's screen at that moment. **TEST THIS STEP** is not listed.
+
+The pictures show whatever was on the screen. They stay on this computer, in `~/.local/share/ant_manager/runs`, where only your user can read them. To keep none, turn off **Keep a picture of the screen when a loop fails** in Settings. **DELETE HISTORY** deletes the list and all pictures.
+
+### Files
 
 Loops are files in `~/.config/ant_manager/loops`, which you can copy or back up. **Typed text is saved in them unencrypted, so don't put passwords in loops.** It is not written to the log.
 
@@ -449,6 +472,7 @@ An action on all phones plays one sound at the end. It plays the failure sound i
 | Play sounds | `sound` | `true` | Same as the Beep switch |
 | Volume | `sound_volume` | `100` | 0–100, for all sounds of this app |
 | The six events | `sounds` | empty | Only those you changed. See [Sounds](#sounds). |
+| Keep a picture of the screen when a loop fails | `failure_pictures` | `true` | For the [run history](#run-history) |
 | Start the API server on launch | `autostart_server` | `true` | Applies to the dashboard only |
 
 Changes apply when you press Save. If the address, port or key changed, a running server restarts.
@@ -460,6 +484,7 @@ Settings are stored in `~/.config/ant_manager/config.json`:
     "api_key": "",
     "autostart_server": true,
     "cycle_delay": 3,
+    "failure_pictures": true,
     "host": "0.0.0.0",
     "poll_interval": 4,
     "port": 8765,

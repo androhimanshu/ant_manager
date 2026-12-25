@@ -13,5 +13,8 @@ private slots:
     void namesInText();
     void stepsAreStored();
     void wrongStepsAreRefused();
+    void importAndExport();
+    void importRenames();
+    void wrongFilesAreRefused();
     void anIfSpansItsSteps();
 };

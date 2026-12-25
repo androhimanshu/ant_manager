@@ -25,6 +25,7 @@ add_executable(ant-manager
   src/ApiServer.h src/ApiServer.cpp
   src/Sound.h src/Sound.cpp
   src/IpHistory.h src/IpHistory.cpp
+  src/RunHistory.h src/RunHistory.cpp
   src/Config.h src/Config.cpp
   src/ui/Theme.h src/ui/Theme.cpp
   src/ui/Widgets.h src/ui/Widgets.cpp
@@ -34,8 +35,10 @@ add_executable(ant-manager
   src/ui/TouchDialog.h src/ui/TouchDialog.cpp
   src/ui/LoopsDialog.h src/ui/LoopsDialog.cpp
   src/ui/RunLoopDialog.h src/ui/RunLoopDialog.cpp
+  src/ui/ScreenPicker.h src/ui/ScreenPicker.cpp
   src/ui/SoundPicker.h src/ui/SoundPicker.cpp
   src/ui/IpHistoryDialog.h src/ui/IpHistoryDialog.cpp
+  src/ui/RunHistoryDialog.h src/ui/RunHistoryDialog.cpp
   src/ui/StepDelegate.h src/ui/StepDelegate.cpp
   src/ui/StepList.h src/ui/StepList.cpp
   src/ui/MainWindow.h src/ui/MainWindow.cpp

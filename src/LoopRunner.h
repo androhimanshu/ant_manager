@@ -24,8 +24,10 @@ public:
     explicit LoopRunner(DeviceManager *manager, QObject *parent = nullptr);
     ~LoopRunner() override;
 
-    // variables: values that the loop starts with.
-    bool start(const QString &serial, const Loop &loop, QString *error, const Variables::Map &variables = {});
+    // variables: values that the loop starts with. test: it is left out of the run history.
+    bool start(const QString &serial, const Loop &loop, QString *error, const Variables::Map &variables = {}, bool test = false);
+    // Whether to keep a picture of the screen when a loop fails.
+    void setFailurePictures(bool on) { m_failurePictures = on; }
     // Returns false if nothing is running. The current step is finished first.
     bool stop(const QString &serial);
     bool isRunning(const QString &serial) const;
@@ -41,6 +43,7 @@ public:
 
 signals:
     void changed(const QString &serial, const QJsonObject &status);
+    void historyChanged();  // a run was added to it
     void finished(const QString &serial, bool ok);
 
 private:
@@ -60,6 +63,11 @@ private:
     Result runStep(Run &run, const LoopStep &step, QString *error);
     Result switchTab(Run &run, const LoopStep &step, QString *error);
     Result storeIp(Run &run, QString *error);
+    // What the page shows after the text of the step, or to the right of it.
+    Result readPage(Run &run, const LoopStep &step, QString *error, QString *value);
+    Result waitForBattery(Run &run, const LoopStep &step, QString *error);
+    // Taps the buttons of Loop::popups that are on the screen. Returns how many.
+    int closePopups(Run &run);
     Result set(Run &run, const LoopStep &step, QString *error);
     Variables::Map values(const Run &run) const;  // all, with the built-in ones
     Result touch(Run &run, const QString &command, const QHash<QString, QString> &params, QString *error);
@@ -74,7 +82,10 @@ private:
     // ended: the loop no longer counts as running, from the same moment on.
     void update(const Run &run, const QJsonObject &changes, bool ended = false);
 
+    void remember(const Run &run, const Progress &progress, const QString &result, const QString &summary);
+
     DeviceManager *m_manager;
+    std::atomic<bool> m_failurePictures{true};
     mutable QMutex m_lock;
     QMap<QString, std::shared_ptr<Run>> m_runs;  // running
     QMap<QString, QJsonObject> m_status;

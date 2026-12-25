@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and runs the tests, with simulated phones: tests/run.sh [variables|loops|window]
+# Builds and runs the tests, with simulated phones: tests/run.sh [variables|manager|loops|window]
 set -e -o pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 cmake -S . -B build/tests -DANT_TESTS=ON -DCMAKE_BUILD_TYPE=Debug > /dev/null

@@ -64,6 +64,9 @@ public:
     // Calls done on the GUI thread, unless context has been deleted by then.
     void touchAsync(const QString &serial, const QString &command, const Touch::Params &params,
                     QObject *context, std::function<void(const QJsonObject &)> done);
+    // A PNG picture of the phone's screen, or an error. Calls done as touchAsync() does.
+    void screenshotAsync(const QString &serial, QObject *context,
+                         std::function<void(const QByteArray &png, const QString &error)> done);
     void checkPublicIpAsync(const QString &serial, int waitSeconds = 0);
 
 signals:

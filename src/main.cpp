@@ -30,6 +30,7 @@ static int runHeadless(QCoreApplication &app, Config cfg)
     manager.setCycleDelay(cfg.cycleDelay);
     PageWatcher watcher(&manager);
     LoopRunner runner(&manager);
+    runner.setFailurePictures(cfg.failurePictures);
     ApiServer server(&manager, &runner);
     Sound::configure(cfg.sounds, cfg.soundVolume);
 

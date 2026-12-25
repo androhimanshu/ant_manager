@@ -7,3 +7,4 @@ button { background: #1f5fae; color: #fff; border: 0; } input { width: 100%; bor
 #offer { position: fixed; inset: 0; background: #000a; display: grid; place-items: center; }
 #offer div { background: #fff; border-radius: 12px; padding: 24px; margin: 24px; }
 .other { background: #3a1c1b; color: #fff; }
+.row { display: flex; gap: 3rem; }

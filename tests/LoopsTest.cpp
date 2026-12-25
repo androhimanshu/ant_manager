@@ -1,8 +1,12 @@
 #include "LoopsTest.h"
 
 #include "Fixture.h"
+#include "RunHistory.h"
 
+#include <QBuffer>
 #include <QElapsedTimer>
+#include <QFileInfo>
+#include <QImage>
 #include <QJsonArray>
 #include <QTest>
 
@@ -298,4 +302,167 @@ void LoopsTest::onSeveralPhones()
         QVERIFY(m_runner->status(p)["doing"].toString().startsWith("Finished"));
         QCOMPARE(FakePhones::calls(p).filter("swipe").size(), 1);
     }
+}
+
+void LoopsTest::readFromPage_data()
+{
+    QTest::addColumn<QString>("after");
+    QTest::addColumn<QString>("value");  // empty = the step fails
+    QTest::newRow("in the same text") << "Balance:" << "12.50 EUR";
+    QTest::newRow("without the colon") << "balance" << "12.50 EUR";
+    QTest::newRow("next to it") << "Price" << "$25.00";
+    QTest::newRow("nothing after it") << "Transaction hash" << "";
+    QTest::newRow("not on the page") << "Nowhere" << "";
+    QTest::newRow("an IP address") << "Your address:" << "";
+}
+
+void LoopsTest::readFromPage()
+{
+    QFETCH(QString, after);
+    QFETCH(QString, value);
+    LoopStep read = set("v", after, "page");
+    read.seconds = 1;
+    const Outcome o = run(*m_runner, loopOf({step("open", kPage), read}));
+    QCOMPARE(o.error, QString());
+    QCOMPARE(o.results[1], QString(value.isEmpty() ? "failed" : "done"));
+    QCOMPARE(o.variables["v"], value);
+}
+
+void LoopsTest::readWaits()
+{
+    // "Confirmed" comes a second after the tap, and what follows it is part of a later step.
+    LoopStep read = set("v", "Conf", "page");
+    const Outcome o = run(*m_runner, loopOf({step("open", kPage), step("tap", "Check transaction"), read, ifVariable("v", "is", "irmed"), step("end_if")}));
+    QCOMPARE(o.results, QStringList({"done", "done", "done", "yes", ""}));
+}
+
+void LoopsTest::popups()
+{
+    const QString page = "https://site.test/popup";
+    LoopStep tap = step("tap", "Check transaction");
+    Outcome o = run(*m_runner, loopOf({step("open", page), tap}));
+    QCOMPARE(o.results, QStringList({"done", "failed"}));
+    Loop loop = loopOf({step("open", page), tap, step("wait_text", "Confirmed")});
+    loop.popups = QStringList{"close offer", "No thanks"};  // the second is in front of the first
+    FakePhones::clear();
+    o = run(*m_runner, loop);
+    QVERIFY2(o.results == QStringList({"done", "done", "done"}), qPrintable(o.doing));
+    QCOMPARE(FakePhones::calls("FAKE1").filter("tap "), QStringList({"tap No thanks", "tap close offer", "tap Check transaction"}));
+    // "Close offer details" is something else, so it is left alone.
+    FakePhones::clear();
+    loop.steps[0] = step("open", kPage);
+    o = run(*m_runner, loop);
+    QCOMPARE(FakePhones::calls("FAKE1").filter("tap "), QStringList({"tap Check transaction"}));
+}
+
+void LoopsTest::popupsOfAnotherLoop()
+{
+    save("Inner", {step("open", "https://site.test/popup"), step("tap", "Check transaction")});
+    Loop outer = loopOf({step("loop", "Inner")}, 1, "Outer");
+    outer.popups = QStringList{"No thanks", "Close offer"};
+    const Outcome o = run(*m_runner, outer);
+    QVERIFY2(o.results == QStringList("done"), qPrintable(o.doing));
+    LoopStore::remove("Inner");
+}
+
+void LoopsTest::setBattery(int level)
+{
+    QFile f(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.battery");
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QByteArray::number(level));
+    f.close();
+    m_manager->refreshAsync();
+    QTRY_COMPARE(m_manager->get("FAKE1")->battery, level);
+}
+
+void LoopsTest::battery()
+{
+    auto below = [](const QString &level) {
+        LoopStep s = step("if", level);
+        s.check = "battery";
+        return s;
+    };
+    setBattery(15);
+    const Outcome o = run(*m_runner, loopOf({below("20"), step("end_if"), below("15%"), step("end_if"), set("n", "50"), below("{n}"), step("end_if")}));
+    QCOMPARE(o.results, QStringList({"yes", "", "no", "", "done", "yes", ""}));
+    setBattery(80);
+}
+
+void LoopsTest::waitForBattery()
+{
+    setBattery(40);
+    LoopStep wait = step("wait_battery", "60");
+    wait.seconds = 1;
+    Outcome o = run(*m_runner, loopOf({wait}));
+    QVERIFY2(o.doing.contains("is at 40%"), qPrintable(o.doing));
+    wait.seconds = 20;
+    QString error;
+    QVERIFY(m_runner->start("FAKE1", loopOf({wait}), &error));
+    QTest::qWait(1500);
+    QVERIFY(m_runner->isRunning("FAKE1"));
+    setBattery(60);
+    QTRY_VERIFY(!m_runner->isRunning("FAKE1"));
+    QVERIFY(m_runner->status("FAKE1")["ok"].toBool());
+    setBattery(80);
+}
+
+void LoopsTest::stopStep()
+{
+    Outcome o = run(*m_runner, loopOf({step("swipe"), step("stop"), step("swipe")}, 5));
+    QCOMPARE(o.results, QStringList({"done", "done", ""}));
+    QCOMPARE(o.doing, QString("Stopped by step 2 in round 1"));
+    save("Inner", {step("stop")});
+    o = run(*m_runner, loopOf({step("loop", "Inner"), step("swipe")}));  // it stops both
+    QVERIFY2(o.doing.startsWith("Stopped by step 1 of \"Inner\""), qPrintable(o.doing));
+    QCOMPARE(o.results[1], QString());
+    LoopStore::remove("Inner");
+}
+
+void LoopsTest::history()
+{
+    QString error;
+    QVERIFY(RunHistory::clear(&error));
+    run(*m_runner, loopOf({step("swipe")}, 2, "Good"));
+    run(*m_runner, loopOf({step("open", kPage), step("type", "my secret"), step("tap", "Buy now")}, 1, "Bad"));
+    m_runner->setFailurePictures(false);
+    run(*m_runner, loopOf({step("tap", "Buy now")}, 1, "No picture"));
+    m_runner->setFailurePictures(true);
+    QVERIFY(m_runner->start("FAKE1", loopOf({step("swipe")}, 1, "Test"), &error, {}, true));  // not in it
+    QTRY_VERIFY(!m_runner->isRunning("FAKE1"));
+
+    const QList<RunHistory::Entry> runs = RunHistory::entries();
+    QCOMPARE(runs.size(), 3);
+    QCOMPARE(runs[0].loop, QString("Good"));
+    QCOMPARE(runs[0].result, QString("finished"));
+    QCOMPARE(runs[0].round, 2);
+    QVERIFY(!runs[0].picture);
+    QCOMPARE(runs[1].result, QString("failed"));
+    QVERIFY2(runs[1].summary.contains("step 3") && runs[1].summary.contains("not found"), qPrintable(runs[1].summary));
+    QVERIFY(runs[1].picture);
+    const QString path = RunHistory::picturePath(runs[1].id);
+    QCOMPARE(QImage(path).size(), QSize(1080, 2400));
+    QCOMPARE(QFileInfo(path).permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+    QVERIFY(!runs[2].picture);
+    QVERIFY(RunHistory::clear(&error));
+    QVERIFY(RunHistory::entries().isEmpty() && !QFileInfo::exists(path));
+}
+
+void LoopsTest::historyIsLimited()
+{
+    QString error;
+    QImage image(8, 8, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray png;
+    QBuffer buffer(&png);
+    image.save(&buffer, "PNG");
+    RunHistory::Entry e;
+    e.started = e.ended = QDateTime::currentDateTime();
+    QVERIFY(RunHistory::add(e, png, &error));
+    const QString first = RunHistory::entries().first().id;
+    QVERIFY(QFileInfo::exists(RunHistory::picturePath(first)));
+    for (int i = 0; i < RunHistory::kKeep; ++i)
+        QVERIFY(RunHistory::add(e, {}, &error));
+    QCOMPARE(RunHistory::entries().size(), qsizetype(RunHistory::kKeep));
+    QVERIFY(!QFileInfo::exists(RunHistory::picturePath(first)));
+    QVERIFY(RunHistory::clear(&error));
 }

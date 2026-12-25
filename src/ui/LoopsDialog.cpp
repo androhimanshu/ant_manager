@@ -2,20 +2,25 @@
 
 #include "../DeviceManager.h"
 #include "../LoopRunner.h"
+#include "ScreenPicker.h"
 #include "SoundPicker.h"
 #include "StepDelegate.h"
 #include "StepList.h"
 #include "Theme.h"
 #include "Widgets.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFile>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -25,7 +30,9 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QShortcut>
 #include <QSpinBox>
 #include <QStyle>
@@ -43,7 +50,11 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"sound", "Play a sound"},        {"set", "Set a variable"},
     {"store_ip", "Store IP"},         {"tab", "Switch to a tab"},
     {"rerun", "Rerun the loop"},       {"loop", "Run another loop"},
+    {"wait_battery", "Wait for the battery"}, {"stop", "Stop the loop"},
 };
+
+static constexpr int kMaxUndo = 200;
+static constexpr int kTypingMs = 1500;  // changes of one field without a longer break are one
 
 static QPushButton *button(const QString &text, const QString &tip)
 {
@@ -77,6 +88,11 @@ LoopsDialog::LoopsDialog(DeviceManager *manager, LoopRunner *runner, QWidget *pa
     m_clock->setInterval(500);
     connect(m_clock, &QTimer::timeout, this, &LoopsDialog::updateRun);
     connect(m_runner, &LoopRunner::changed, this, &LoopsDialog::updateRun);
+    // The text fields have an undo of their own, which would stop at the field.
+    for (QLineEdit *e : findChildren<QLineEdit *>())
+        e->installEventFilter(this);
+    connect(new QShortcut(QKeySequence::Undo, this), &QShortcut::activated, m_undoButton, &QPushButton::click);
+    connect(new QShortcut(QKeySequence::Redo, this), &QShortcut::activated, m_redoButton, &QPushButton::click);
     setDevices(m_manager->snapshot());
     const QStringList names = LoopStore::names();
     reloadNames(names.value(0));
@@ -125,6 +141,22 @@ QWidget *LoopsDialog::buildLoops()
     row->addWidget(add);
     row->addWidget(m_delete);
     lay->addLayout(row);
+    auto *files = new QHBoxLayout;
+    auto *import = button("IMPORT", "Add loops from a file. Loops that you have are never replaced.");
+    connect(import, &QPushButton::clicked, this, &LoopsDialog::importLoops);
+    m_export = button("EXPORT", "Save loops to a file, as a backup or for another computer");
+    m_export->setObjectName("menu");
+    auto *menu = new QMenu(m_export);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        menu->clear();
+        auto *one = menu->addAction("This loop", this, [this] { exportLoops({m_savedName}); });
+        one->setEnabled(!m_savedName.isEmpty());
+        menu->addAction("All loops", this, [this] { exportLoops(LoopStore::names()); })->setEnabled(m_names->count() > 0);
+    });
+    m_export->setMenu(menu);
+    files->addWidget(import);
+    files->addWidget(m_export);
+    lay->addLayout(files);
     return w;
 }
 
@@ -141,7 +173,13 @@ QWidget *LoopsDialog::buildSteps()
     connect(m_name, &QLineEdit::textEdited, this, [this] { setDirty(true); });
     m_save = button("SAVE", "Save this loop");
     connect(m_save, &QPushButton::clicked, this, &LoopsDialog::save);
+    m_undoButton = button("UNDO", "Undo the last change of this loop (Ctrl+Z)");
+    m_redoButton = button("REDO", "Do it again (Ctrl+Shift+Z)");
+    connect(m_undoButton, &QPushButton::clicked, this, [this] { goBack(&m_undo, &m_redo); });
+    connect(m_redoButton, &QPushButton::clicked, this, [this] { goBack(&m_redo, &m_undo); });
     top->addWidget(m_name, 1);
+    top->addWidget(m_undoButton);
+    top->addWidget(m_redoButton);
     top->addWidget(m_save);
     lay->addLayout(top);
 
@@ -160,6 +198,15 @@ QWidget *LoopsDialog::buildSteps()
     m_pause->setSuffix(" s");
     repeat->addWidget(m_pause);
     lay->addLayout(repeat);
+    auto *close = new QHBoxLayout;
+    close->addWidget(new QLabel("Close pop-ups"));
+    m_popups = new QLineEdit;
+    m_popups->setPlaceholderText("No thanks; Close offer");
+    m_popups->setToolTip("The exact text of buttons that are tapped whenever they show up while this loop runs.\n"
+                         "Separate several with semicolons.");
+    connect(m_popups, &QLineEdit::textEdited, this, [this] { setDirty(true); });
+    close->addWidget(m_popups, 1);
+    lay->addLayout(close);
     connect(m_rounds, &QSpinBox::valueChanged, this, [this] { setDirty(true); });
     connect(m_pause, &QDoubleSpinBox::valueChanged, this, [this] { setDirty(true); });
     connect(m_forever, &QCheckBox::toggled, this, [this](bool on) {
@@ -186,6 +233,14 @@ QWidget *LoopsDialog::buildSteps()
     auto *add = button("ADD STEP", "Add a step below the selected one");
     add->setObjectName("menu");
     auto *menu = new QMenu(add);
+    menu->addAction("Tap something on the screen…", this, [this] {
+        if (phone().isEmpty() || !m_pick->isEnabled())
+            return message(phone().isEmpty() ? "Connect a phone first." : "A loop is running on this phone.", false);
+        addStep("tap");
+        if (!pickFromScreen())
+            goBack(&m_undo, &m_redo);
+    });
+    menu->addSeparator();
     for (const auto &t : kTypeNames)
         menu->addAction(t.name, this, [this, type = QString(t.type)] { addStep(type); });
     menu->addSeparator();
@@ -193,6 +248,7 @@ QWidget *LoopsDialog::buildSteps()
     menu->addAction("If the site is not in a list", this, [this] { addStep("if_not_site"); });
     menu->addAction("If a variable is equal to", this, [this] { addStep("if_equal"); });
     menu->addAction("If a variable is not equal to", this, [this] { addStep("if_not_equal"); });
+    menu->addAction("If the battery is low", this, [this] { addStep("if_battery"); });
     add->setMenu(menu);
     m_duplicate = button("DUPLICATE", "Add a copy below (Ctrl+D). An If is copied with everything in it.");
     m_up = button("UP", "Move the step up (Alt+Up). You can also drag steps.");
@@ -241,6 +297,7 @@ QWidget *LoopsDialog::buildStepForm()
         {"The time is", "time"},
         {"A command succeeds", "command"},
         {"A variable", "variable"},
+        {"The battery is below", "battery"},
     };
     for (const auto &[name, check] : checks)
         m_check->addItem(name, check);
@@ -253,6 +310,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_from->addItem("Its value plus a number", "add");
     m_from->addItem("The next of a list", "list");
     m_from->addItem("The output of a command", "command");
+    m_from->addItem("What the page shows", "page");
     m_tabBy = new QComboBox;
     m_tabBy->addItem("Address or title", "text");
     m_tabBy->addItem("Its number", "number");
@@ -341,6 +399,7 @@ QWidget *LoopsDialog::buildStepForm()
         Loop one;
         one.name = "test of step " + QString::number(row + 1);
         one.steps = {m_loop.steps[row]};
+        one.popups = popups();
         if (one.steps[0].type == "if") {
             LoopStep end;
             end.type = "end_if";
@@ -353,7 +412,7 @@ QWidget *LoopsDialog::buildStepForm()
         Variables::Map start;
         for (const QString &v : variableNames())
             start[v] = last.value(v);
-        run(one, start);
+        run(one, start, true);
     });
     lay->addSpacing(6);
     lay->addWidget(m_insert);
@@ -450,10 +509,12 @@ void LoopsDialog::showLoop(const Loop &loop)
     m_rounds->setEnabled(loop.rounds != 0);
     m_rounds->setValue(qMax(1, loop.rounds));
     m_pause->setValue(loop.pause);
+    m_popups->setText(loop.popups.join("; "));
     m_loading = false;
     refreshStepList();
     selectStep(loop.steps.isEmpty() ? -1 : 0);
     setDirty(false);
+    forgetChanges();
 }
 
 void LoopsDialog::newLoop()
@@ -466,6 +527,62 @@ void LoopsDialog::newLoop()
     showLoop({});
     message("Give the loop a name and add its steps. Typed text is saved unencrypted, so don't use passwords.", true);
     m_name->setFocus();
+}
+
+QStringList LoopsDialog::popups() const
+{
+    QStringList list;
+    for (const QString &s : m_popups->text().split(';'))
+        if (!s.trimmed().isEmpty())
+            list << s.trimmed();
+    return list;
+}
+
+void LoopsDialog::exportLoops(const QStringList &names)
+{
+    if (!askToSave())
+        return;
+    QString error;
+    const QByteArray data = LoopStore::toFile(names, &error);
+    if (data.isEmpty())
+        return message("Not exported: " + error, false);
+    static const QRegularExpression unsafe("[^\\w ().-]", QRegularExpression::UseUnicodePropertiesOption);
+    const QString name = names.size() == 1 ? QString(names[0]).replace(unsafe, "_") : "Ant Manager loops " + QDate::currentDate().toString(Qt::ISODate);
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString path = QFileDialog::getSaveFileName(this, "Export loops", folder + '/' + name + ".json", "Loops (*.json)");
+    if (path.isEmpty())
+        return;
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit())
+        return message("Not exported: " + f.errorString(), false);
+    message("Exported. The file has everything in the steps, also typed text and commands.", true);
+}
+
+void LoopsDialog::importLoops()
+{
+    if (!askToSave())
+        return;
+    const QString path = QFileDialog::getOpenFileName(this, "Import loops",
+                                                      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), "Loops (*.json)");
+    if (path.isEmpty())
+        return;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return message("Not imported: " + f.errorString(), false);
+    LoopStore::Imported in;
+    QString error;
+    if (f.size() > 20 << 20 || !LoopStore::fromFile(f.readAll(), &in, &error))
+        return message("Not imported: " + (error.isEmpty() ? QString("the file is too big") : error), false);
+    m_savedName.clear();  // so that the list shows the new one
+    reloadNames(in.added.isEmpty() ? in.same.value(0) : in.added[0]);
+    QString text = in.added.isEmpty() ? QString("You have these loops already.")
+                                      : QString("Added %1 loop%2.").arg(in.added.size()).arg(in.added.size() == 1 ? "" : "s");
+    if (!in.renamed.isEmpty())
+        text += QString(" %1 got a new name, as you have another loop with the old one.").arg(in.renamed.size());
+    if (in.commands)
+        text += QString(" They run commands on this computer in %1 step%2. Read those before you start a loop.")
+                    .arg(in.commands).arg(in.commands == 1 ? "" : "s");
+    message(text, in.commands == 0);
 }
 
 void LoopsDialog::deleteLoop()
@@ -492,6 +609,7 @@ bool LoopsDialog::save()
     m_loop.name = m_name->text().trimmed();
     m_loop.rounds = m_forever->isChecked() ? 0 : m_rounds->value();
     m_loop.pause = m_pause->value();
+    m_loop.popups = popups();
     QString error = LoopStore::nameProblem(m_loop.name);
     if (error.isEmpty())
         error = m_loop.stepsProblem();
@@ -548,9 +666,114 @@ void LoopsDialog::setDirty(bool dirty)
 {
     if (m_loading)
         return;
+    if (dirty) {
+        remember();
+        dirty = now().loop.toJson() != m_saved;  // not after undoing everything
+    } else {
+        m_saved = now().loop.toJson();
+    }
     m_dirty = dirty;
     m_save->setEnabled(dirty);
     m_delete->setEnabled(!m_savedName.isEmpty());
+}
+
+LoopsDialog::State LoopsDialog::now() const
+{
+    State s{m_loop, m_steps->currentRow()};
+    s.loop.name = m_name->text().trimmed();
+    s.loop.rounds = m_forever->isChecked() ? 0 : m_rounds->value();
+    s.loop.pause = m_pause->value();
+    s.loop.popups = popups();
+    return s;
+}
+
+void LoopsDialog::remember()
+{
+    const State s = now();
+    if (s.loop.toJson() == m_last.loop.toJson())
+        return;
+    // Typing changes the loop with every letter. That is one change, as long as
+    // it goes on in the same field of the same step.
+    int changed = -1;  // the name, rounds or pause
+    if (s.loop.steps.size() != m_last.loop.steps.size()) {
+        changed = -2;  // steps were added or removed
+    } else {
+        for (int i = 0, n = 0; i < s.loop.steps.size(); ++i)
+            if (s.loop.steps[i].toJson() != m_last.loop.steps[i].toJson())
+                changed = ++n == 1 ? i : -2;  // a step, or several that were moved
+    }
+    const QWidget *field = QApplication::focusWidget();
+    const bool typing = changed != -2 && changed == m_changed && field == m_changedIn && m_sinceChange.isValid()
+                        && m_sinceChange.elapsed() < kTypingMs && !m_undo.isEmpty();
+    if (!typing) {
+        m_undo << m_last;
+        if (m_undo.size() > kMaxUndo)
+            m_undo.removeFirst();
+    }
+    m_changed = changed;
+    m_changedIn = field;
+    m_sinceChange.start();
+    m_redo.clear();
+    m_last = s;
+    m_undoButton->setEnabled(true);
+    m_redoButton->setEnabled(false);
+}
+
+void LoopsDialog::goBack(QList<State> *from, QList<State> *to)
+{
+    if (from->isEmpty())
+        return;
+    State current = now();
+    const State s = from->takeLast();
+    *to << current;
+    m_loop = s.loop;
+    m_loading = true;
+    if (m_name->text().trimmed() != s.loop.name)
+        m_name->setText(s.loop.name);
+    m_forever->setChecked(s.loop.rounds == 0);
+    m_rounds->setEnabled(s.loop.rounds != 0);
+    if (s.loop.rounds)
+        m_rounds->setValue(s.loop.rounds);
+    m_pause->setValue(s.loop.pause);
+    if (popups() != s.loop.popups)
+        m_popups->setText(s.loop.popups.join("; "));
+    m_loading = false;
+    refreshStepList();
+    // Show where it changed.
+    int row = 0;
+    const QList<LoopStep> &a = current.loop.steps, &b = s.loop.steps;
+    while (row < a.size() && row < b.size() && a[row].toJson() == b[row].toJson())
+        ++row;
+    if (a.size() == b.size() && row == a.size())
+        row = s.row;  // not a step
+    selectStep(qMin(row, int(b.size()) - 1));
+    m_last = now();
+    m_changed = -2;
+    setDirty(true);  // remembers nothing, as m_last is the same
+    m_undoButton->setEnabled(!m_undo.isEmpty());
+    m_redoButton->setEnabled(!m_redo.isEmpty());
+}
+
+void LoopsDialog::forgetChanges()
+{
+    m_undo.clear();
+    m_redo.clear();
+    m_last = now();
+    m_changed = -2;
+    m_undoButton->setEnabled(false);
+    m_redoButton->setEnabled(false);
+}
+
+bool LoopsDialog::eventFilter(QObject *o, QEvent *e)
+{
+    if (e->type() == QEvent::ShortcutOverride) {
+        auto *key = static_cast<QKeyEvent *>(e);
+        if (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo)) {
+            key->ignore();
+            return true;  // so that it gets to the shortcuts of this window
+        }
+    }
+    return QDialog::eventFilter(o, e);
 }
 
 void LoopsDialog::closeEvent(QCloseEvent *e)
@@ -613,6 +836,14 @@ void LoopsDialog::addStep(const QString &kind)
     if (kind == "if_equal" || kind == "if_not_equal") {
         s.check = "variable";
         s.compare = kind == "if_equal" ? "is" : "not";
+    }
+    if (kind == "if_battery") {
+        s.check = "battery";
+        s.text = "20";
+    }
+    if (type == "wait_battery") {
+        s.text = "50";
+        s.seconds = 3600;
     }
     if (type == "open")
         s.text = "https://";
@@ -755,13 +986,14 @@ void LoopsDialog::showStep()
     m_count->setRange(1, s.type == "rerun" ? Loop::kMaxRounds : 100);
     m_count->setValue(s.count);
     m_key->setCurrentIndex(m_key->findData(s.key));
+    m_seconds->setRange(0, s.maxSeconds());
     m_seconds->setValue(s.seconds);
     m_onFail->setCurrentIndex(m_onFail->findData(s.onFail));
     m_loading = false;
 
     const QString t = any ? s.type : QString();
     const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
-                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || (t == "tab" && !s.isTabNumber());
+                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || (t == "tab" && !s.isTabNumber());
     const bool compares = t == "if" && s.check == "variable";
     m_form->setRowVisible(m_type, any && !s.isBlock());
     m_form->setRowVisible(m_check, t == "if");
@@ -788,15 +1020,16 @@ void LoopsDialog::showStep()
     m_count->setToolTip(t == "rerun" ? "How often this step can rerun the loop. After that, the loop goes on with the next step."
                                      : QString());
     m_form->setRowVisible(m_key, t == "key");
-    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t == "tab" || (t == "if" && s.checkWaits()) || (any && s.isCommand()) || t.startsWith("wait_"));
-    m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait" && t != "rerun");
+    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t == "tab" || (t == "if" && s.checkWaits()) || (any && (s.isCommand() || s.isRead())) || t.startsWith("wait_"));
+    m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait" && t != "rerun" && t != "stop");
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
-    m_pick->setVisible(t == "tap" || t == "tap_at" || t == "tab");
+    m_pick->setVisible(t == "tap" || t == "tap_at" || t == "tab" || t == "wait_text" || (any && s.isRead())
+                       || (t == "if" && s.check.endsWith("text")));
     m_pick->setText(t == "tab" ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
-    m_pick->setToolTip(t == "tab" ? "Choose from the tabs that are open now" : "Choose from what the phone shows now");
-    m_test->setVisible(any && t != "else" && t != "end_if" && t != "rerun");
+    m_pick->setToolTip(t == "tab" ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
+    m_test->setVisible(any && t != "else" && t != "end_if" && t != "rerun" && t != "stop");
     m_remove->setToolTip(s.isBlock() ? "Remove the If, Else and End if, but keep the steps in between" : "Remove the step");
     m_up->setEnabled(any && row > 0);
     m_down->setEnabled(any && row < m_loop.steps.size() - 1);
@@ -832,6 +1065,15 @@ void LoopsDialog::labelText(const LoopStep &s)
         label = "List";
         example = "red, green, blue";
         tip = "Separated by commas. The first round uses the first, and after the last it starts again.";
+    } else if (s.isRead()) {
+        label = "After";
+        example = "Total:";
+        tip = "The text in front of the value, on the same line. If the page shows \"Total: 25 EUR\",\n"
+              "then Total: gives 25 EUR. Waits until there is a value.";
+    } else if (what == "battery" || what == "wait_battery") {
+        label = "Percent";
+        example = "20";
+        tip = "The level that the phone reports, 1 to 100";
     } else if (what == "set") {
         label = "Value";
     } else if (what == "round") {
@@ -908,65 +1150,53 @@ void LoopsDialog::pick()
     if (m_picking || phone().isEmpty())
         return message("Connect a phone first.", false);
     const int row = m_steps->currentRow();
-    const bool tabs = row >= 0 && m_loop.steps[row].type == "tab";
+    if (row < 0)
+        return;
+    if (m_loop.steps[row].type != "tab") {
+        pickFromScreen();
+        return;
+    }
     m_picking = true;
     updateRun();
-    message(tabs ? "Reading the tabs…" : "Reading the screen…", true);
-    m_manager->touchAsync(phone(), tabs ? "tabs" : "list", {{"all", "1"}}, this, [this, tabs](const QJsonObject &r) {
+    message("Reading the tabs…", true);
+    m_manager->touchAsync(phone(), "tabs", {}, this, [this](const QJsonObject &r) {
         m_picking = false;
         updateRun();
         if (!r.value("ok").toBool())
             return message(r.value("error").toString(), false);
         message({}, true);
-        tabs ? chooseTab(r.value("tabs").toArray()) : choose(r.value("elements").toArray());
+        chooseTab(r.value("tabs").toArray());
     });
 }
 
-void LoopsDialog::choose(const QJsonArray &elements)
+// Returns false if nothing was chosen.
+bool LoopsDialog::pickFromScreen()
 {
     const int row = m_steps->currentRow();
     if (row < 0)
-        return;
-    const bool byText = m_loop.steps[row].type == "tap";
-    QDialog dlg(this);
-    dlg.setWindowTitle("Pick from screen");
-    dlg.resize(520, 520);
-    auto *lay = new QVBoxLayout(&dlg);
-    auto *list = new QListWidget;
-    list->setObjectName("elements");
-    for (const auto &v : elements) {
-        const QJsonObject e = v.toObject();
-        const QString name = e.value("name").toString(), state = e.value("state").toString();
-        // Without a name there is no text to find it by, and what is off
-        // screen has no coordinates to tap.
-        if (byText ? name.isEmpty() || state == "hidden" : state != "visible")
-            continue;
-        auto *item = new QListWidgetItem(QString("%1  (%2%3)").arg(name.isEmpty() ? "no name" : name, e.value("kind").toString(),
-                                                                  state == "visible" ? QString() : ", " + state), list);
-        item->setData(Qt::UserRole, e);
+        return false;
+    const LoopStep step = m_loop.steps[row];
+    const auto want = step.type == "tap" ? ScreenPicker::Element : step.type == "tap_at" ? ScreenPicker::Point : ScreenPicker::Text;
+    ScreenPicker dlg(m_manager, phone(), want, this);
+    if (dlg.exec() != QDialog::Accepted || m_steps->currentRow() != row)
+        return false;
+    const QPoint p = dlg.point();
+    if (dlg.text().isEmpty()) {
+        m_type->setCurrentIndex(m_type->findData("tap_at"));  // if it wasn't yet
+        m_x->setValue(p.x());
+        m_y->setValue(p.y());
+        return true;
     }
-    lay->addWidget(list);
-    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
-    lay->addWidget(bb);
-    if (dlg.exec() != QDialog::Accepted || !list->currentItem())
-        return;
-    const QJsonObject e = list->currentItem()->data(Qt::UserRole).toJsonObject();
-    const int x = e.value("x").toInt(), y = e.value("y").toInt();
-    if (!byText) {
-        m_x->setValue(x);
-        m_y->setValue(y);
-        return;
-    }
-    QString text = e.value("name").toString();
-    if (text.size() > 80 && text.endsWith("..."))
-        text.chop(3);  // Chromium cuts long names, and finds them by a part too
+    QString text = dlg.text();
+    if (step.isRead() && text.contains(':'))
+        text = text.section(':', 0, 0) + ':';  // what follows is the value
     m_text->setText(text);
-    m_index->setValue(1);
+    if (want == ScreenPicker::Element)
+        m_index->setValue(1);
     readStep();
-    findIndex(text, x, y, 1);
+    if (want == ScreenPicker::Element && dlg.isElement())
+        findIndex(text, p.x(), p.y(), 1);
+    return true;
 }
 
 void LoopsDialog::chooseTab(const QJsonArray &tabs)
@@ -1061,10 +1291,10 @@ void LoopsDialog::selectPhone(const QString &serial)
 
 QString LoopsDialog::phone() const { return m_phone->currentData().toString(); }
 
-void LoopsDialog::run(const Loop &loop, const Variables::Map &variables)
+void LoopsDialog::run(const Loop &loop, const Variables::Map &variables, bool test)
 {
     QString error;
-    if (m_runner->start(phone(), loop, &error, variables))
+    if (m_runner->start(phone(), loop, &error, variables, test))
         message({}, true);
     else
         message("Not started: " + error, false);

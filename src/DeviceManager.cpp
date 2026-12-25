@@ -607,6 +607,19 @@ void DeviceManager::touchAsync(const QString &serial, const QString &command, co
     });
 }
 
+void DeviceManager::screenshotAsync(const QString &serial, QObject *context,
+                                    std::function<void(const QByteArray &, const QString &)> done)
+{
+    m_pool.start([this, serial, done, context = QPointer<QObject>(context)] {
+        QString error;
+        const QByteArray png = Adb::screenshot(serial, &error);
+        QMetaObject::invokeMethod(this, [context, done, png, error] {
+            if (context)
+                done(png, error);
+        }, Qt::QueuedConnection);
+    });
+}
+
 void DeviceManager::checkPublicIpAsync(const QString &serial, int waitSeconds)
 {
     m_ipPool.start([=] { checkPublicIp(serial, waitSeconds); });
