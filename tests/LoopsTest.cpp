@@ -8,6 +8,8 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QJsonArray>
+#include <QRect>
+#include <QSet>
 #include <QTest>
 
 static const QString kPage = "https://site.test/tools";
@@ -363,6 +365,65 @@ void LoopsTest::popupsOfAnotherLoop()
     const Outcome o = run(*m_runner, outer);
     QVERIFY2(o.results == QStringList("done"), qPrintable(o.doing));
     LoopStore::remove("Inner");
+}
+
+static LoopStep areaStep(const QRect &a, const QString &element = {})
+{
+    LoopStep s = step("tap_area");
+    s.x = a.x();
+    s.y = a.y();
+    s.width = a.width();
+    s.height = a.height();
+    s.element = element;
+    return s;
+}
+
+static QList<QPoint> taps()
+{
+    QList<QPoint> list;
+    for (const QString &c : FakePhones::calls("FAKE1"))
+        if (c.startsWith("tap ") && c.contains(','))
+            list << QPoint(c.mid(4).section(',', 0, 0).toInt(), c.section(',', 1).toInt());
+    return list;
+}
+
+void LoopsTest::tapArea()
+{
+    const QRect area(200, 1500, 400, 90), small(10, 1700, 3, 2);
+    const Outcome o = run(*m_runner, loopOf({areaStep(area), areaStep(small)}, 25), "FAKE1", 60000);
+    QVERIFY2(o.finished && o.doing.startsWith("Finished"), qPrintable(o.doing));
+    const QList<QPoint> points = taps();
+    QCOMPARE(points.size(), 50);
+    QSet<int> columns;
+    int left = 0, top = 0;
+    for (int i = 0; i < points.size(); ++i) {
+        QVERIFY((i % 2 ? small : area.adjusted(19, 19, -19, -19)).contains(points[i]));
+        if (i % 2)
+            continue;
+        columns << points[i].x();
+        left += points[i].x() < area.center().x();
+        top += points[i].y() < area.center().y();
+    }
+    QVERIFY(columns.size() > 15);
+    QVERIFY(left > 1 && left < 24 && top > 1 && top < 24);  // on all sides
+}
+
+void LoopsTest::tapElement()
+{
+    // It has moved a little since it was chosen, and something covers its left half.
+    const Outcome o = run(*m_runner, loopOf({areaStep({520, 1210, 280, 100}, "button")}, 8), "FAKE1", 60000);
+    QVERIFY2(o.doing.startsWith("Finished"), qPrintable(o.doing));
+    const QList<QPoint> points = taps();
+    QCOMPARE(points.size(), 8);
+    for (const QPoint &p : points)
+        QVERIFY(QRect(640, 1200, 140, 100).contains(p));
+    // Not what is at another place, or something else.
+    for (const LoopStep &s : {areaStep({500, 1900, 280, 100}, "button"), areaStep({500, 1200, 280, 100}, "link")}) {
+        FakePhones::clear();
+        const Outcome o = run(*m_runner, loopOf({s}));
+        QVERIFY2(o.doing.contains("there is no"), qPrintable(o.doing));
+        QVERIFY(taps().isEmpty());
+    }
 }
 
 void LoopsTest::setBattery(int level)

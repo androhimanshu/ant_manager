@@ -12,7 +12,7 @@
 #include <QStandardPaths>
 #include <QUrl>
 
-const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
+const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "tap_area", "swipe", "type", "key", "wait", "wait_page", "wait_text",
                                       "command", "sound", "set", "store_ip", "tab", "rerun", "loop",
                                       "wait_battery", "stop", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
@@ -23,6 +23,7 @@ const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
 
 static constexpr int kMaxText = 500;     // see Touch.cpp
 static constexpr int kMaxUrl = 4000;
+static constexpr int kMaxPixels = 10000;
 static constexpr int kMaxPause = 3600;
 
 static QString secondsText(double s) { return QString::number(s) + (s == 1 ? " second" : " seconds"); }
@@ -103,6 +104,9 @@ QString LoopStep::describe(bool showTyped) const
         return "Tap " + q + (index > 1 ? QString(" (match %1)").arg(index) : QString());
     if (type == "tap_at")
         return QString("Tap at %1, %2").arg(x).arg(y);
+    if (type == "tap_area")
+        return QString("Tap anywhere in %1 at %2, %3 (%4x%5)").arg(element.isEmpty() ? QString("the area") : "the " + element)
+            .arg(x).arg(y).arg(width).arg(height);
     if (type == "swipe")
         return "Swipe " + direction + (count > 1 ? QString(" %1 times").arg(count) : QString());
     if (type == "set") {
@@ -271,7 +275,11 @@ QString LoopStep::problem(bool isExpanded) const
         return "from must be one of " + kTabBy.join(", ");
     if ((type == "tap" || type == "tab") && (index < 1 || index > 1000))
         return "the match or number must be 1 to 1000";
-    if (type == "tap_at" && (x < 0 || y < 0))
+    if (type == "tap_area" && (width < 1 || height < 1))
+        return "choose the area on the screen";
+    if (type == "tap_area" && (width > kMaxPixels || height > kMaxPixels || x > kMaxPixels || y > kMaxPixels || element.size() > 40))
+        return "the area is too big";
+    if ((type == "tap_at" || type == "tap_area") && (x < 0 || y < 0))
         return "coordinates can't be negative";
     if (type == "swipe" && direction != "up" && direction != "down")
         return "the direction must be up or down";
@@ -312,9 +320,15 @@ QJsonObject LoopStep::toJson() const
         o["compare"] = compare;
     if ((type == "tap" && index != 1) || type == "tab")
         o["index"] = index;
-    if (type == "tap_at") {
+    if (type == "tap_at" || type == "tap_area") {
         o["x"] = x;
         o["y"] = y;
+    }
+    if (type == "tap_area") {
+        o["width"] = width;
+        o["height"] = height;
+        if (!element.isEmpty())
+            o["element"] = element;
     }
     if (type == "swipe") {
         o["direction"] = direction;
@@ -340,6 +354,9 @@ LoopStep LoopStep::fromJson(const QJsonObject &o)
     s.index = o.value("index").toInt(1);
     s.x = o.value("x").toInt(-1);
     s.y = o.value("y").toInt(-1);
+    s.width = o.value("width").toInt();
+    s.height = o.value("height").toInt();
+    s.element = o.value("element").toString();
     s.direction = o.value("direction").toString("up");
     s.count = o.value("count").toInt(1);
     s.key = o.value("key").toString("back");

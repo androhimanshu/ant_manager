@@ -43,6 +43,7 @@ private slots:
     void undoTyping();
     void undoSettings();
     void pickElement();
+    void pickArea();
     void pickPoint();
     void pickText();
     void addByPicking();

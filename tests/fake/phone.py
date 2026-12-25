@@ -97,6 +97,11 @@ def broadcast(args):
     if command == "TAB":
         return switch(extras, text)
     if command == "AT":  # "Price" and its value are next to each other
+        x, y = int(extras["x"]), int(extras["y"])
+        if 100 <= x < 980 and 850 <= y < 950:
+            return reply('button "Check transaction"')
+        if 500 <= x < 780 and 1200 <= y < 1300:  # its left half is covered
+            return reply('text "On top" (not a button)' if x < 640 else "button with no name")
         beside = 860 < int(extras["y"]) < 940 and 1000 < int(extras["x"]) < 1080
         return reply('text "$25.00" (not a button)' if beside else "page background (not a button)")
     popups = read("popups", [])
@@ -111,7 +116,7 @@ def broadcast(args):
         top = 850 if not found or found[0] == "Price" else 1850
         return reply('540,%d button "%s" area 100,%d to 980,%d (880x100)' % (top + 50, found[0], top, top + 100) if known
                      else 'error: "%s" was not found' % text)
-    note(command.lower() + " " + text)
+    note(command.lower() + " " + (text or "%s,%s" % (extras["x"], extras["y"]) if command == "TAP" else text))
     if command == "TAP" and popups and text:
         if text.lower() != popups[0].lower():
             return reply("error: cannot reach it, it stays covered")
@@ -125,7 +130,8 @@ def broadcast(args):
     elif command == "SWIPE":
         reply("swipe up: 100 ms")
     else:
-        reply('540,900 button "Check transaction" area 100,850 to 980,950 (880x100)')
+        reply('540,900 button "Check transaction" area 100,850 to 980,950 (880x100)\n'
+              '700,1250 button with no name area 500,1200 to 780,1300 (280x100)')
 
 
 tool, args = sys.argv[1], sys.argv[2:]

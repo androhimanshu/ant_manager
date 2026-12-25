@@ -212,6 +212,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 |---|---|
 | Open an address | Empties the loop's tab, opens the address and waits until the page has a title |
 | Tap text | Finds something by its text, scrolls to it and taps it. **Match** chooses between several with the same text. |
+| Tap an area | Taps a random point in an element or a frame. See below. |
 | Tap coordinates | Taps a point on the screen. It moves with scrolling, the keyboard and the screen size, so prefer text. |
 | Swipe | Up moves further down the page |
 | Type | Types into the text box that has the focus. Tap the text box first. |
@@ -246,7 +247,14 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 - A run uses the loops as they were saved when it started.
 - When you rename a loop, the loops that run it are updated.
 
-**PICK FROM SCREEN** shows a picture of the phone's screen. Click what the step should use; the list next to it also has what is off screen. For a tap, what can be tapped has a frame, and the right **Match** is filled in. Something without a text is tapped by its place instead. For the steps that need a text, you can click any text on the page. **READ AGAIN** takes a new picture after you changed something on the phone. **ADD STEP → Tap something on the screen…** adds a tap this way.
+**PICK FROM SCREEN** shows a picture of the phone's screen. Click what the step should use; the list next to it also has what is off screen. For a tap, what can be tapped has a frame, and the right **Match** is filled in. Something without a text, such as an icon, becomes **Tap an area**. For the steps that need a text, you can click any text on the page. **READ AGAIN** takes a new picture after you changed something on the phone. **ADD STEP → Tap something on the screen…** adds a tap this way.
+
+**Tap an area** taps a different, random point each time. With **PICK FROM SCREEN**, click any element, with or without a text, or drag a frame around anything else. The points keep away from the edges and corners.
+
+- **An element:** the step looks for the same kind of element at that place, follows it if it moved a little, and avoids parts that something covers. If it isn't there any more, the step fails instead of tapping something else.
+- **A frame:** the step taps in it, whatever is there.
+
+The step doesn't scroll. For things with a text, **Tap text** is better: it finds them anywhere on the page, and taps a random point in them too.
 
 **Close pop-ups** has the buttons of pop-ups that can get in the way, such as `No thanks; Close offer`. Before each step that taps, types, swipes or looks for a text, the loop taps those that are on the screen. If a step fails and a pop-up turns out to be there, it closes it and tries the step again. The text must be the whole text of the button, so `Close` doesn't tap `Close account`; capitals don't matter. Loops that this one runs do the same. Each text takes a moment to look for, so list only what you need.
 

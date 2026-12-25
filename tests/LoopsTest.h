@@ -45,6 +45,8 @@ private slots:
     void readWaits();
     void popups();
     void popupsOfAnotherLoop();
+    void tapArea();
+    void tapElement();
     void battery();
     void waitForBattery();
     void stopStep();

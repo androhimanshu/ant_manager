@@ -4,13 +4,14 @@
 
 #include <QJsonObject>
 #include <QList>
+#include <QRect>
 #include <QString>
 #include <QStringList>
 #include <QTime>
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop,
+    // open, tap, tap_at, tap_area, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop,
     // wait_battery, stop, if, else, end_if
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command,
@@ -24,7 +25,9 @@ struct LoopStep {
     QString type = "tap";
     QString text;             // address, name, typed text, what to wait for, a sound, a value, or the loop to run
     int index = 1;            // tap, tab: which of several matches, or tab: its number
-    int x = 0, y = 0;         // tap_at
+    int x = 0, y = 0;         // tap_at. tap_area: its left top corner
+    int width = 0, height = 0;  // tap_area
+    QString element;          // tap_area: the kind of element that has to be there, such as button. Empty = any
     QString direction = "up"; // swipe
     int count = 1;            // swipe, sound. rerun: at most how often in a run
     QString key = "back";     // key: back or enter
@@ -61,6 +64,7 @@ struct LoopStep {
     {
         return type == "command" || (type == "if" && check == "command") || (type == "set" && from == "command");
     }
+    QRect area() const { return {x, y, width, height}; }
     // The variables in its text.
     QStringList variables() const;
     // The step with their values in its text, for running it.

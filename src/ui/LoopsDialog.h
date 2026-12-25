@@ -108,7 +108,7 @@ private:
 
     QListWidget *m_names, *m_steps;
     QLineEdit *m_name, *m_text, *m_variable, *m_popups;
-    QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_count;
+    QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_width, *m_height, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;
     QComboBox *m_type, *m_check, *m_from, *m_compare, *m_tabBy, *m_direction, *m_key, *m_onFail, *m_phone, *m_inner;

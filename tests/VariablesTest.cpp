@@ -59,7 +59,11 @@ void VariablesTest::stepsAreStored()
     LoopStep byNumber = step("tab");
     byNumber.from = "number";
     byNumber.index = 3;
-    for (const LoopStep &s : {step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", ""),
+    LoopStep area = step("tap_area");
+    area.x = 5;
+    area.width = area.height = 20;
+    area.element = "button";
+    for (const LoopStep &s : {area, step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", ""),
                               step("wait_battery", "50"), step("stop"), set("a", "Total:", "page")}) {
         const LoopStep back = LoopStep::fromJson(s.toJson());
         QCOMPARE(back.toJson(), s.toJson());
@@ -78,6 +82,7 @@ void VariablesTest::wrongStepsAreRefused()
     tab.index = 0;
     QVERIFY(!tab.problem().isEmpty());
     QVERIFY(!ifVariable("a", "equals", "1").problem().isEmpty());
+    QVERIFY(!step("tap_area").problem().isEmpty());
     QVERIFY(!step("wait_battery", "101").problem().isEmpty());
     QVERIFY(!step("wait_battery", "low").problem().isEmpty());
     QVERIFY(!set("a", "", "page").problem().isEmpty());

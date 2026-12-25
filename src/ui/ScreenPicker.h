@@ -19,6 +19,8 @@ public:
     explicit PhoneScreen(QWidget *parent = nullptr);
     void setPicture(const QPixmap &picture);
     void setElements(const QJsonArray &elements);  // only those that are on the screen
+    void setDrawing(bool on) { m_canDraw = on; }
+    void setFrame(const QRect &area);              // chosen instead of an element
     void setChosen(int element, QPoint point);     // element: -1 = just a point. A null point = nothing
     QPoint toPhone(QPointF p) const;               // (-1, -1) outside the picture
     QRectF toWidget(const QRect &r) const;
@@ -26,10 +28,12 @@ public:
 signals:
     void clicked(int element, QPoint point);
     void doubleClicked();
+    void drawn(QRect area);  // a frame, with the mouse
 
 protected:
     void paintEvent(QPaintEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
     void mouseDoubleClickEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
     void leaveEvent(QEvent *e) override;
@@ -43,6 +47,9 @@ private:
     QStringList m_names;
     int m_hovered = -1, m_chosen = -1;
     QPoint m_point;
+    bool m_canDraw = false, m_pressed = false, m_drawing = false;
+    QPointF m_start;
+    QRect m_frame;
 };
 
 // Shows the phone's screen to choose something on it by clicking.
@@ -51,7 +58,8 @@ class ScreenPicker : public QDialog
     Q_OBJECT
 public:
     enum Want {
-        Element,  // by its text, or a point if it has none
+        Element,  // by its text, or its area if it has none. Elsewhere a point
+        Area,     // an element with or without a text, or a frame that is drawn
         Point,    // coordinates
         Text,     // any text on the page, also what can't be tapped
     };
@@ -59,6 +67,8 @@ public:
 
     QString text() const { return m_text; }        // empty = tap the point instead
     QPoint point() const { return m_point; }
+    QRect area() const { return m_area; }           // valid = tap anywhere in it
+    QString kind() const { return m_kind; }         // of the element there, empty for a frame
     bool isElement() const { return m_isElement; }  // point() is the middle of an element with this text
 
 private:
@@ -66,6 +76,8 @@ private:
     void showElements(const QJsonArray &elements);
     void choose(const QString &text, QPoint point, bool isElement);
     void chooseAt(int element, QPoint point);
+    void chooseArea(const QRect &area, const QString &kind, const QString &name);
+    void chooseElement(const QJsonObject &element);
     void say(const QString &text, bool problem = false);
 
     DeviceManager *m_manager;
@@ -73,6 +85,8 @@ private:
     Want m_want;
     QString m_text;
     QPoint m_point;
+    QRect m_area;
+    QString m_kind;
     bool m_isElement = false;
     int m_asked = 0;  // to ignore answers about an earlier click
     QJsonArray m_visible;

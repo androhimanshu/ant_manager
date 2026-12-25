@@ -9,6 +9,7 @@ It leaves a tab with that page open. Stop your own loops on the phone first.
 import glob
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -226,6 +227,29 @@ class Phone:
         self.check("a failure is in the history, with a picture",
                    last["result"] == "failed" and last["picture"] and os.path.getsize(picture) > 10000, last)
 
+    def areas(self):
+        """Taps random points in a button, chosen by its area only."""
+        self.save("Areas", [OPEN, {"type": "wait_text", "text": "Count me"}, {"type": "tap", "text": "Close offer", "on_fail": "skip"},
+                            {"type": "tap", "text": "Count me"}, {"type": "wait_text", "text": "Counted"}])
+        rounds, doing = self.run("Areas", 1)
+        if not self.finished("Opening the page for areas", rounds, doing):
+            return
+        shown = adb("-s", self.serial, "shell", "am broadcast -a org.chromium.chrome.browser.LIST")
+        found = re.search(r'button "Count me" area (\d+),(\d+) to (\d+),(\d+)', shown)
+        if not found:
+            return self.check("the button is on the screen", False, shown)
+        x, y, right, bottom = map(int, found.groups())
+        area = {"type": "tap_area", "x": x, "y": y, "width": right - x, "height": bottom - y}
+        before = [set_variable("n", "Counted", "page"), set_variable("n", "4", "add")]
+        after = [{"type": "wait", "seconds": 1}, set_variable("now", "Counted", "page")]
+        for what, step in ("an element", dict(area, element="button")), ("a frame", area):
+            self.save("Areas", before + [step] * 4 + after + variable_is("now", "is", "{n}"))
+            rounds, doing = self.run("Areas", 1)
+            self.check("every tap in the area of %s arrives" % what, bool(rounds) and rounds[0][8] == "yes", (rounds, doing))
+        self.save("Areas", [dict(area, element="link")])
+        doing = self.run("Areas", 1)[1]
+        self.check("another kind of element is not tapped", "there is no link" in doing, doing)
+
     def examples(self):
         names = {}
         for path in glob.glob(os.path.join(ROOT, "examples/loops/Example *.json")):
@@ -292,6 +316,7 @@ def main():
         phone.loops()
         phone.serial_no()
         phone.reading()
+        phone.areas()
         phone.examples()
     finally:
         for p in started:

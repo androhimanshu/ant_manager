@@ -443,6 +443,42 @@ void WindowTest::pickElement()
     QVERIFY2(m_steps->item(0)->text().startsWith("Tap at "), qPrintable(m_steps->item(0)->text()));
 }
 
+void WindowTest::pickArea()
+{
+    // A tap on something without a text becomes this step.
+    add("Tap text");
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        clickPhone(s, {700, 1250});
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap anywhere in the button at 500, 1200 (280x100)"));
+    button("UNDO")->click();
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap \"\""));
+
+    add("Tap an area");
+    QVERIFY(m_steps->item(1)->data(StepDelegate::ProblemRole).toBool());
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        clickPhone(s, {300, 1500});  // nothing is there
+        QVERIFY(!okButton(p)->isEnabled());
+        clickPhone(s, {200, 880});  // here also something with a text
+        QCOMPARE(p->area(), QRect(100, 850, 880, 100));
+        // A frame around anything, drawn from its lower right corner.
+        const QPoint from = s->toWidget(QRect(600, 1800, 1, 1)).center().toPoint(), to = s->toWidget(QRect(200, 1500, 1, 1)).center().toPoint();
+        QTest::mousePress(s, Qt::LeftButton, {}, from);
+        send(s, QEvent::MouseMove, (from + to) / 2);
+        send(s, QEvent::MouseMove, to);
+        QTest::mouseRelease(s, Qt::LeftButton, {}, to);
+        QVERIFY(p->kind().isEmpty());
+        QVERIFY((p->area().topLeft() - QPoint(200, 1500)).manhattanLength() < 12);
+        QVERIFY((p->area().bottomRight() - QPoint(600, 1800)).manhattanLength() < 12);
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QVERIFY2(m_steps->item(1)->text().startsWith("Tap anywhere in the area at "), qPrintable(m_steps->item(1)->text()));
+    QVERIFY(!m_steps->item(1)->data(StepDelegate::ProblemRole).toBool());
+}
+
 void WindowTest::pickPoint()
 {
     add("Tap coordinates");

@@ -9,6 +9,9 @@
 #include <QDateTime>
 #include <QHostAddress>
 #include <QPoint>
+#include <QRandomGenerator>
+#include <QRect>
+#include <QtMath>
 #include <QJsonArray>
 #include <QMutexLocker>
 #include <QProcess>
@@ -258,7 +261,7 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
                 break;
             }
             // What a pop-up can get in the way of.
-            static const QStringList kTouches = {"tap", "tap_at", "swipe", "type", "wait_text"};
+            static const QStringList kTouches = {"tap", "tap_at", "tap_area", "swipe", "type", "wait_text"};
             const bool touches = kTouches.contains(step.type) || step.isRead() || (step.type == "if" && step.check.endsWith("text"));
             if (touches)
                 closePopups(run);
@@ -405,6 +408,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return touch(run, "tap", {{"text", step.text}, {"index", QString::number(step.index)}}, error);
     if (step.type == "tap_at")
         return touch(run, "tap", {{"x", QString::number(step.x)}, {"y", QString::number(step.y)}}, error);
+    if (step.type == "tap_area")
+        return tapArea(run, step, error);
     if (step.type == "type")
         return touch(run, "type", {{"text", step.text}}, error);
     if (step.type == "swipe") {
@@ -455,6 +460,94 @@ Variables::Map LoopRunner::values(const Run &run) const
     v["date"] = now.toString("yyyy-MM-dd");
     v["time"] = now.toString("HH:mm");
     return v;
+}
+
+// The same way as Chromium chooses a point when it taps a text: evenly in an ellipse,
+// as corners can be round, and not at the very edge, as a tap can drift a little.
+static QPoint randomPoint(const QRect &area)
+{
+    constexpr double kMargin = 20;  // pixels
+    auto *random = QRandomGenerator::global();
+    const double angle = random->generateDouble() * 2 * M_PI, distance = qSqrt(random->generateDouble());
+    auto along = [&](int start, int size, double part) {
+        const double half = size / 2.0 - qMin(kMargin, size / 4.0);
+        return qBound(start, qRound(start + (size - 1) / 2.0 + half * distance * part), start + size - 1);
+    };
+    return {along(area.x(), area.width(), qCos(angle)), along(area.y(), area.height(), qSin(angle))};
+}
+
+LoopRunner::Result LoopRunner::tapArea(Run &run, const LoopStep &step, QString *error)
+{
+    const auto tap = [&](QPoint p) {
+        return touch(run, "tap", {{"x", QString::number(p.x())}, {"y", QString::number(p.y())}}, error);
+    };
+    if (step.element.isEmpty())
+        return tap(randomPoint(step.area()));
+
+    // Something else can be there now, so look for the element first.
+    int status = 0;
+    const QJsonObject r = m_manager->touch(run.serial, "list", {}, "loop", &status);
+    if (!r.value("ok").toBool()) {
+        *error = r.value("error").toString();
+        return Result::Failed;
+    }
+    QList<QRect> areas;
+    QJsonObject element;
+    double best = 0.3;  // how much the two have to be the same place, 0 to 1
+    for (const QJsonValue &v : r.value("elements").toArray()) {
+        const QJsonObject e = v.toObject();
+        if (e.value("kind").toString() != step.element || e.value("state").toString() != "visible")
+            continue;
+        QList<QRect> its;
+        double same = 0;
+        for (const QJsonValue &b : e.value("areas").toArray()) {
+            const QJsonObject o = b.toObject();
+            const QRect a(o["left"].toInt(), o["top"].toInt(), o["right"].toInt() - o["left"].toInt(), o["bottom"].toInt() - o["top"].toInt());
+            const QRect both = a & step.area();
+            const double shared = double(both.width()) * both.height();
+            if (both.isValid())
+                same = qMax(same, shared / (double(a.width()) * a.height() + double(step.width) * step.height - shared));
+            if (a.isValid())
+                its << a;
+        }
+        if (same > best) {
+            best = same;
+            areas = its;
+            element = e;
+        }
+    }
+    if (areas.isEmpty()) {
+        *error = "there is no " + step.element + " at this place now";
+        return Result::Failed;
+    }
+    if (element.value("disabled").toBool()) {
+        *error = "the " + step.element + " is disabled";
+        return Result::Failed;
+    }
+    // Something can cover a part of it. A link over two lines has two areas.
+    double total = 0;
+    for (const QRect &a : std::as_const(areas))
+        total += double(a.width()) * a.height();
+    for (int i = 0; i < 8 && !run.stop; ++i) {
+        double at = QRandomGenerator::global()->generateDouble() * total;
+        QRect area = areas.last();
+        for (const QRect &a : std::as_const(areas)) {
+            at -= double(a.width()) * a.height();
+            if (at < 0) {
+                area = a;
+                break;
+            }
+        }
+        const QPoint p = randomPoint(area);
+        const QString there = m_manager->touch(run.serial, "at", {{"x", QString::number(p.x())}, {"y", QString::number(p.y())}}, "loop", &status)
+                                  .value("reply").toString();
+        const QString name = element.value("name").toString();
+        if (there.startsWith(step.element + (name.isEmpty() ? QString(" with no name") : " \"" + name + '"')))
+            return tap(p);
+    }
+    if (run.stop)
+        return Result::Failed;
+    return tap({element.value("x").toInt(), element.value("y").toInt()});  // where Chromium knows that it can be tapped
 }
 
 LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString *error)
