@@ -1,6 +1,7 @@
 #include "Loop.h"
 
 #include "Sound.h"
+#include "Touch.h"
 
 #include <QDir>
 #include <QFile>
@@ -12,7 +13,7 @@
 #include <QStandardPaths>
 #include <QUrl>
 
-const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "tap_area", "swipe", "type", "key", "wait", "wait_page", "wait_text",
+const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "key", "wait", "wait_page", "wait_text",
                                       "command", "sound", "set", "store_ip", "tab", "rerun", "loop",
                                       "wait_battery", "stop", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
@@ -104,6 +105,8 @@ QString LoopStep::describe(bool showTyped) const
         return "Tap " + q + (index > 1 ? QString(" (match %1)").arg(index) : QString());
     if (type == "tap_at")
         return QString("Tap at %1, %2").arg(x).arg(y);
+    if (type == "tap_element")
+        return "Tap the " + (element.isEmpty() ? QString("element") : element) + (id.isEmpty() ? QString() : " with ID " + id);
     if (type == "tap_area")
         return QString("Tap anywhere in %1 at %2, %3 (%4x%5)").arg(element.isEmpty() ? QString("the area") : "the " + element)
             .arg(x).arg(y).arg(width).arg(height);
@@ -275,6 +278,10 @@ QString LoopStep::problem(bool isExpanded) const
         return "from must be one of " + kTabBy.join(", ");
     if ((type == "tap" || type == "tab") && (index < 1 || index > 1000))
         return "the match or number must be 1 to 1000";
+    if (type == "tap_element" && id.isEmpty())
+        return "choose the element on the screen";
+    if (type == "tap_element" && (!Touch::isElementId(id) || element.size() > 200))
+        return "the ID is wrong, it should look like 1f0c9a3e";
     if (type == "tap_area" && (width < 1 || height < 1))
         return "choose the area on the screen";
     if (type == "tap_area" && (width > kMaxPixels || height > kMaxPixels || x > kMaxPixels || y > kMaxPixels || element.size() > 40))
@@ -324,6 +331,11 @@ QJsonObject LoopStep::toJson() const
         o["x"] = x;
         o["y"] = y;
     }
+    if (type == "tap_element") {
+        o["id"] = id;
+        if (!element.isEmpty())
+            o["element"] = element;
+    }
     if (type == "tap_area") {
         o["width"] = width;
         o["height"] = height;
@@ -357,6 +369,7 @@ LoopStep LoopStep::fromJson(const QJsonObject &o)
     s.width = o.value("width").toInt();
     s.height = o.value("height").toInt();
     s.element = o.value("element").toString();
+    s.id = o.value("id").toString();
     s.direction = o.value("direction").toString("up");
     s.count = o.value("count").toInt(1);
     s.key = o.value("key").toString("back");

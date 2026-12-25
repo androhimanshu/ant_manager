@@ -212,6 +212,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 |---|---|
 | Open an address | Empties the loop's tab, opens the address and waits until the page has a title |
 | Tap text | Finds something by its text, scrolls to it and taps it. **Match** chooses between several with the same text. |
+| Tap an element by ID | Finds one certain element, scrolls to it and taps a random point in it. See below. |
 | Tap an area | Taps a random point in an element or a frame. See below. |
 | Tap coordinates | Taps a point on the screen. It moves with scrolling, the keyboard and the screen size, so prefer text. |
 | Swipe | Up moves further down the page |
@@ -247,7 +248,16 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 - A run uses the loops as they were saved when it started.
 - When you rename a loop, the loops that run it are updated.
 
-**PICK FROM SCREEN** shows a picture of the phone's screen. Click what the step should use; the list next to it also has what is off screen. For a tap, what can be tapped has a frame, and the right **Match** is filled in. Something without a text, such as an icon, becomes **Tap an area**. For the steps that need a text, you can click any text on the page. **READ AGAIN** takes a new picture after you changed something on the phone. **ADD STEP → Tap something on the screen…** adds a tap this way.
+**PICK FROM SCREEN** shows a picture of the phone's screen. Click what the step should use; the list next to it also has what is off screen. For a tap, what can be tapped has a frame, and the right **Match** is filled in. Something without a text, such as an icon, becomes **Tap an element by ID**. For the steps that need a text, you can click any text on the page. **READ AGAIN** takes a new picture after you changed something on the phone. **ADD STEP → Tap something on the screen…** adds a tap this way.
+
+**Tap an element by ID** is for things without a text, and for one of many with the same text, such as one of ten "Add to cart" buttons. Chromium gives each element an ID like `1f0c9a3e`, which **PICK FROM SCREEN** fills in, also for elements that are off screen.
+
+- The ID stays the same when the page loads again, moves or gets a new layout. It is made from what the element is: its text, its address, and, if others are the same, the text next to it.
+- When that changes, so does the ID. The step then fails instead of tapping something else, and you have to pick the element again.
+- An ID ending in a number, such as `1f0c9a3e-2`, means "the second of those that look the same". It can become another element when there are more or fewer of them.
+- For something with a text of its own, **Tap text** is simpler, and easier to read in the list of steps.
+
+It needs a Chromium build with element IDs. With an older one, **PICK FROM SCREEN** says so.
 
 **Tap an area** taps a different, random point each time. With **PICK FROM SCREEN**, click any element, with or without a text, or drag a frame around anything else. The points keep away from the edges and corners.
 

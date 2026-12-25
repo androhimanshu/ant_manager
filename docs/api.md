@@ -292,15 +292,15 @@ These work only with the custom Chromium build that has touch commands, while it
 | Command | Parameters | What it does |
 |---|---|---|
 | `list` | `all=1` to include what is off screen | Lists what can be tapped |
-| `find` | `text`, optional `index` | Reports where an element is |
+| `find` | `text`, optional `index`; or `element` | Reports where an element is |
 | `at` | `x`, `y` | Reports what is at a point |
-| `tap` | `text`, optional `index`; or `x`, `y` | Taps an element, scrolling to it if needed, or a point |
+| `tap` | `text`, optional `index`; or `element`; or `x`, `y` | Taps an element, scrolling to it if needed, or a point |
 | `swipe` | `direction`: `up` or `down` | Swipes once. `up` moves further down the page. |
 | `type` | `text` | Types into the text box that has the focus |
 | `tabs` | | Lists the open tabs in `tabs`, each with `number`, `id`, `title`, `url` and `current` |
 | `tab` | `text`, optional `index`; or `number`; or `id` | Switches to the tab whose address or title has the text, or to the one with that place or id |
 
-`index` picks one of several matches and starts at 1. Coordinates are screen pixels. `text` can have up to 500 characters on one line. Send it in the body, so it doesn't end up in logs.
+`index` picks one of several matches and starts at 1. `element` is the `id` of an element from `list` or `find`. Coordinates are screen pixels. `text` can have up to 500 characters on one line. Send it in the body, so it doesn't end up in logs.
 
 ```bash
 curl -H 'X-API-Key: YOUR_KEY' http://localhost:8765/api/devices/SERIAL/list
@@ -330,6 +330,7 @@ curl -H 'X-API-Key: YOUR_KEY' http://localhost:8765/api/devices/SERIAL/tap -d '{
 | `x`, `y` | A point to tap |
 | `kind` | `link`, `button`, `text box`, `checkbox`, `option`, `Chromium button` and others |
 | `name` | Its text, cut after 80 characters, or `null` |
+| `id` | Its ID, such as `1f0c9a3e`, or `null` for plain text and with older Chromium builds. See [Tap an element by ID](user-guide.md#loops). |
 | `areas` | One or more rectangles with `left`, `top`, `right`, `bottom` |
 | `state` | `visible`, `covered`, `hidden` or `off screen` |
 | `selected`, `disabled` | `true` or `false` |

@@ -1,6 +1,7 @@
 #include "VariablesTest.h"
 
 #include "Fixture.h"
+#include "Touch.h"
 
 #include <QTest>
 
@@ -63,7 +64,10 @@ void VariablesTest::stepsAreStored()
     area.x = 5;
     area.width = area.height = 20;
     area.element = "button";
-    for (const LoopStep &s : {area, step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", ""),
+    LoopStep byId = step("tap_element");
+    byId.id = "1f0c9a3e-2";
+    byId.element = "button \"{x}\"";
+    for (const LoopStep &s : {byId, area, step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", ""),
                               step("wait_battery", "50"), step("stop"), set("a", "Total:", "page")}) {
         const LoopStep back = LoopStep::fromJson(s.toJson());
         QCOMPARE(back.toJson(), s.toJson());
@@ -82,6 +86,22 @@ void VariablesTest::wrongStepsAreRefused()
     tab.index = 0;
     QVERIFY(!tab.problem().isEmpty());
     QVERIFY(!ifVariable("a", "equals", "1").problem().isEmpty());
+    LoopStep bad = step("tap_element");
+    for (const char *id : {"", "1f0c9a3", "1F0C9A3E", "1f0c9a3e-0", "1f0c9a3e; reboot", "1f0c9a3e\n"}) {
+        bad.id = id;
+        QVERIFY2(!bad.problem().isEmpty(), id);
+    }
+    // Text from the page can't pass for an id or a state.
+    const QJsonArray e = Touch::parseElements("5,6 link \"a id deadbeef\" area 0,0 to 9,9 (9x9) (covered by link \"id 0badc0de\") id 1f0c9a3e-12\n"
+                                              "5,6 link \"a id deadbeef\" area 0,0 to 9,9 (9x9)\n"
+                                              "5,6 link \"b\" area 0,0 to 9,9 (9x9) (selected) (disabled) id 1f0c9a3e (match 1 of 3)");
+    QCOMPARE(e.size(), 3);
+    QCOMPARE(e[0]["id"].toString(), QString("1f0c9a3e-12"));
+    QCOMPARE(e[0]["state"].toString(), QString("covered"));
+    QCOMPARE(e[0]["name"].toString(), QString("a id deadbeef"));
+    QVERIFY(e[1]["id"].isNull());
+    QCOMPARE(e[2]["id"].toString(), QString("1f0c9a3e"));
+    QVERIFY(e[2]["selected"].toBool() && e[2]["disabled"].toBool());
     QVERIFY(!step("tap_area").problem().isEmpty());
     QVERIFY(!step("wait_battery", "101").problem().isEmpty());
     QVERIFY(!step("wait_battery", "low").problem().isEmpty());

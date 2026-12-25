@@ -261,7 +261,7 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
                 break;
             }
             // What a pop-up can get in the way of.
-            static const QStringList kTouches = {"tap", "tap_at", "tap_area", "swipe", "type", "wait_text"};
+            static const QStringList kTouches = {"tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "wait_text"};
             const bool touches = kTouches.contains(step.type) || step.isRead() || (step.type == "if" && step.check.endsWith("text"));
             if (touches)
                 closePopups(run);
@@ -408,6 +408,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return touch(run, "tap", {{"text", step.text}, {"index", QString::number(step.index)}}, error);
     if (step.type == "tap_at")
         return touch(run, "tap", {{"x", QString::number(step.x)}, {"y", QString::number(step.y)}}, error);
+    if (step.type == "tap_element")
+        return touch(run, "tap", {{"element", step.id}}, error);
     if (step.type == "tap_area")
         return tapArea(run, step, error);
     if (step.type == "type")
@@ -687,7 +689,7 @@ LoopRunner::Result LoopRunner::readPage(Run &run, const LoopStep &step, QString 
                 QList<QPoint> points;
                 for (int dx : {20, 60, 140, 260, 420, 620})
                     points << QPoint(right + dx, y);
-                static const QRegularExpression what("^(?!Chromium )[^\"]* \"(.*)\"(?: \\([^\"]*\\))?$");
+                static const QRegularExpression what("^(?!Chromium )[^\"]* \"(.*)\"(?: \\([^\"]*\\))?(?: id [-0-9a-f]+)?$");
                 for (const QPoint &p : std::as_const(points)) {
                     if (run.stop || !value->isEmpty())
                         break;

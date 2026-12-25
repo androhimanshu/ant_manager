@@ -426,6 +426,29 @@ void LoopsTest::tapElement()
     }
 }
 
+static LoopStep idStep(const QString &id)
+{
+    LoopStep s = step("tap_element");
+    s.id = id;
+    return s;
+}
+
+void LoopsTest::tapById()
+{
+    Outcome o = run(*m_runner, loopOf({idStep("1f0c9a3e"), idStep("00aa11bb-2")}));
+    QVERIFY2(o.doing.startsWith("Finished"), qPrintable(o.doing));
+    QCOMPARE(FakePhones::calls("FAKE1"), QStringList({"tap element 1f0c9a3e", "tap element 00aa11bb-2"}));
+    o = run(*m_runner, loopOf({idStep("deadbeef")}));
+    QVERIFY2(o.doing.contains("there is no element with the id deadbeef"), qPrintable(o.doing));
+    // An older Chromium says something about coordinates instead.
+    QFile old(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.noids");
+    QVERIFY(old.open(QIODevice::WriteOnly));
+    old.close();
+    o = run(*m_runner, loopOf({idStep("1f0c9a3e")}));
+    QVERIFY(old.remove());
+    QVERIFY2(o.doing.contains("no element IDs"), qPrintable(o.doing));
+}
+
 void LoopsTest::setBattery(int level)
 {
     QFile f(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.battery");

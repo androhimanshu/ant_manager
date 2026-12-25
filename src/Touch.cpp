@@ -41,6 +41,12 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
     const bool usesText = command == "find" || command == "type"
                           || ((command == "tap" || command == "tab") && !text.isEmpty());
 
+    const QString element = params.value("element");
+    if (!element.isEmpty() && (command == "find" || command == "tap")) {
+        if (!isElementId(element))
+            return fail("element must be an ID such as 1f0c9a3e");
+        return cmd + " --es element " + element;
+    }
     if (usesText) {
         if (text.isEmpty())
             return fail("text is required");
@@ -61,7 +67,7 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
         bool okX = false, okY = false;
         const int x = params.value("x").toInt(&okX), y = params.value("y").toInt(&okY);
         if (!okX || !okY || x < 0 || y < 0)
-            return fail(command == "tap" ? "text, or x and y in screen pixels, is required"
+            return fail(command == "tap" ? "text, element, or x and y in screen pixels, is required"
                                          : "x and y in screen pixels are required");
         cmd += QString(" --ei x %1 --ei y %2").arg(x).arg(y);
     } else if (command == "tab") {
@@ -82,6 +88,19 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
             cmd += " --ez all true";
     }
     return cmd;
+}
+
+bool isElementId(const QString &text)
+{
+    static const QRegularExpression rx("\\A[0-9a-f]{8}(?:-[1-9][0-9]{0,5})?\\z");
+    return rx.match(text).hasMatch();
+}
+
+QString elementId(const QString &line)
+{
+    // Names are text from the page and can look like this too, but never at the end.
+    static const QRegularExpression rx(" id ([0-9a-f]{8}(?:-\\d+)?)(?: \\(match \\d+ of \\d+\\))?$");
+    return rx.match(line).captured(1);
 }
 
 Reply parseReply(const QString &output)
@@ -112,7 +131,7 @@ Reply parseReply(const QString &output)
 
 QJsonArray parseElements(const QString &text)
 {
-    // 540,1647 link "All tools" area 50,1584 to 1030,1711 (980x127) (disabled)
+    // 540,1647 link "All tools" area 50,1584 to 1030,1711 (980x127) (disabled) id 1f0c9a3e
     static const QString box = "-?\\d+,-?\\d+ to -?\\d+,-?\\d+ \\(\\d+x\\d+\\)";
     static const QRegularExpression lineRx(
         "^(-?\\d+),(-?\\d+) (.*) area (" + box + "(?: and " + box + ")*)(.*)$");
@@ -154,11 +173,12 @@ QJsonArray parseElements(const QString &text)
                               : rest.startsWith(" (hidden")     ? "hidden"
                               : rest.startsWith(" (off screen") ? "off screen"
                                                                 : "visible";
+        const QString id = elementId(line);
         elements.append(QJsonObject{{"x", m.captured(1).toInt()}, {"y", m.captured(2).toInt()},
                                     {"kind", kind},
                                     {"name", name.isEmpty() ? QJsonValue() : QJsonValue(name)},
                                     {"areas", areas}, {"selected", selected}, {"disabled", disabled},
-                                    {"state", state}, {"line", line}});
+                                    {"state", state}, {"id", id.isEmpty() ? QJsonValue() : QJsonValue(id)}, {"line", line}});
     }
     return elements;
 }

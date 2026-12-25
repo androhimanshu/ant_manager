@@ -508,6 +508,11 @@ QJsonObject DeviceManager::touch(const QString &serial, const QString &command, 
             setBusy(serial, false);
     }
 
+    // Older builds don't know ids, and miss the text or the coordinates instead.
+    if (!reply.ok && !params.value("element").isEmpty()
+        && (reply.text.startsWith("x and y must") || reply.text.startsWith("text must not be empty")))
+        reply.text = "this Chromium build has no element IDs. Install a newer one";
+
     *status = reply.ok ? 200 : reply.notReady ? 409 : 500;
     res["ok"] = reply.ok;
     res["device"] = dev->title();

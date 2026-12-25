@@ -250,6 +250,38 @@ class Phone:
         doing = self.run("Areas", 1)[1]
         self.check("another kind of element is not tapped", "there is no link" in doing, doing)
 
+    def ids(self):
+        """Taps elements by their ids, in pages that are loaded again. Needs a Chromium that has them."""
+        def shown():
+            lines = adb("-s", self.serial, "shell", "am broadcast -a org.chromium.chrome.browser.LIST --ez all true")
+            return re.findall(r'(\S+(?: \S+)?) "([^"\n]*)" area .* id ([0-9a-f]{8}(?:-\d+)?)"?\r?$', lines, re.M)
+        opened = [OPEN, {"type": "wait_text", "text": "Count me"}, {"type": "tap", "text": "Close offer", "on_fail": "skip"}]
+        self.save("Ids", opened)
+        rounds, doing = self.run("Ids", 1)
+        if not self.finished("Opening the page for ids", rounds, doing):
+            return
+        before = shown()
+        if not before:
+            print("skip ids: this Chromium doesn't have them")
+            return
+        ids = [e[2] for e in before]
+        self.check("every id is there once", len(set(ids)) == len(ids), before)
+        by_name = {e[1]: e[2] for e in before}
+        self.run("Ids", 1)
+        again = {e[1]: e[2] for e in shown()}
+        page = [n for n in ("Surprise link", "Count me", "Send form") if n in by_name]
+        self.check("they are the same after loading the page again", len(page) == 3 and all(by_name[n] == again.get(n) for n in page),
+                   (by_name, again))
+        # "Counted" is only there after the first tap. The number is read before and after a tap by id.
+        steps = [{"type": "tap_element", "id": by_name["Count me"]}, set_variable("n", "Counted", "page"), set_variable("n", "1", "add"),
+                 {"type": "tap_element", "id": by_name["Count me"]}, {"type": "wait", "seconds": 1}, set_variable("now", "Counted", "page")]
+        self.save("Ids", steps + variable_is("now", "is", "{n}"))
+        rounds, doing = self.run("Ids", 2)
+        self.check("tapping by id arrives", len(rounds) == 2 and all(r[6] == "yes" for r in rounds), (rounds, doing))
+        self.save("Ids", [{"type": "tap_element", "id": "deadbeef"}])
+        doing = self.run("Ids", 1)[1]
+        self.check("an id that isn't there fails", "no element with the id" in doing, doing)
+
     def examples(self):
         names = {}
         for path in glob.glob(os.path.join(ROOT, "examples/loops/Example *.json")):
@@ -317,6 +349,7 @@ def main():
         phone.serial_no()
         phone.reading()
         phone.areas()
+        phone.ids()
         phone.examples()
     finally:
         for p in started:

@@ -443,6 +443,33 @@ void WindowTest::pickElement()
     QVERIFY2(m_steps->item(0)->text().startsWith("Tap at "), qPrintable(m_steps->item(0)->text()));
 }
 
+void WindowTest::pickId()
+{
+    add("Tap an element by ID");
+    QVERIFY(m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        clickPhone(s, {300, 1500});  // nothing is there
+        QVERIFY(!okButton(p)->isEnabled());
+        clickPhone(s, {200, 880});
+        QCOMPARE(p->id(), QString("1f0c9a3e"));
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap the button \"Check transaction\" with ID 1f0c9a3e"));
+    QVERIFY(!m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());
+    // One without a text that is off screen, from the list.
+    inPicker([](ScreenPicker *p, PhoneScreen *) {
+        auto *list = p->findChild<QListWidget *>();
+        QCOMPARE(list->count(), 3);
+        list->setCurrentRow(2);
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap the link without a text with ID 5e5e5e5e"));
+    button("UNDO")->click();
+    QVERIFY(m_steps->item(0)->text().endsWith("1f0c9a3e"));
+}
+
 void WindowTest::pickArea()
 {
     // A tap on something without a text becomes this step.
@@ -452,7 +479,7 @@ void WindowTest::pickArea()
         okButton(p)->click();
     });
     button("PICK FROM SCREEN")->click();
-    QCOMPARE(m_steps->item(0)->text(), QString("Tap anywhere in the button at 500, 1200 (280x100)"));
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap the button without a text with ID 00aa11bb-2"));
     button("UNDO")->click();
     QCOMPARE(m_steps->item(0)->text(), QString("Tap \"\""));
 

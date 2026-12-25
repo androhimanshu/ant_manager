@@ -275,6 +275,7 @@ void ScreenPicker::read()
     m_text.clear();
     m_point = {};
     m_area = {};
+    m_id.clear();
     const int asked = ++m_asked;
     say("Reading the screen…");
     // The picture last, as it is quick: what is marked on it is as new as possible.
@@ -293,6 +294,7 @@ void ScreenPicker::read()
                 return say("There is no picture, " + error + ". Choose from the list.", true);
             say(m_want == Point ? "Click the place to tap, or choose from the list."
                 : m_want == Text ? "Click a text on the screen, or choose from the list."
+                : m_want == Id ? "Click the element to tap, or choose from the list. The list also has what is off screen."
                 : m_want == Area ? "Click an element, or drag a frame around anything. The step taps a random point in it."
                                  : "Click what to tap, or choose from the list. The list also has what is off screen.");
         });
@@ -308,9 +310,10 @@ void ScreenPicker::showElements(const QJsonArray &elements)
         const QJsonObject e = v.toObject();
         const QString name = e.value("name").toString(), state = e.value("state").toString();
         const bool visible = state == "visible";
-        // Without a name there is no text to find it by, and what is off
+        // Without a name or an id there is nothing to find it by, and what is off
         // screen has no coordinates to tap.
-        if (state == "hidden" || (!visible && (m_want == Point || m_want == Area || name.isEmpty())) || (m_want == Text && name.isEmpty()))
+        const bool hasId = (m_want == Id || m_want == Element) && !e.value("id").toString().isEmpty();
+        if (state == "hidden" || (!visible && (m_want == Point || m_want == Area || (name.isEmpty() && !hasId))) || (m_want == Text && name.isEmpty()))
             continue;
         auto *item = new QListWidgetItem(QString("%1  (%2%3)").arg(name.isEmpty() ? "no name" : name, e.value("kind").toString(),
                                                                   visible ? QString() : ", " + state), m_list);
@@ -347,6 +350,11 @@ void ScreenPicker::chooseAt(int element, QPoint point)
         m_screen->setChosen(-1, {});
         return say("There is no element here. Drag a frame around what the step should tap.", true);
     }
+    if (m_want == Id) {
+        m_ok->setEnabled(false);
+        m_screen->setChosen(-1, {});
+        return say("There is no element here. For anything else, use the step Tap an area.", true);
+    }
     // Nothing that is marked, but there can be a text.
     m_ok->setEnabled(false);
     say("Looking what is there…");
@@ -356,7 +364,7 @@ void ScreenPicker::chooseAt(int element, QPoint point)
             return;
         if (!r.value("ok").toBool())
             return say(r.value("error").toString(), true);
-        static const QRegularExpression rx("^[^\"]* \"(.*)\"(?: \\([^\"]*\\))?$");
+        static const QRegularExpression rx("^[^\"]* \"(.*)\"(?: \\([^\"]*\\))?(?: id [-0-9a-f]+)?$");
         choose(rx.match(r.value("reply").toString()).captured(1), point, false);
     });
 }
@@ -366,6 +374,8 @@ void ScreenPicker::chooseElement(const QJsonObject &e)
     const QString name = e.value("name").toString();
     if (m_want == Text || (m_want == Element && !name.isEmpty()))
         return choose(name, {e.value("x").toInt(), e.value("y").toInt()}, true);
+    if (m_want == Id || (m_want == Element && !e.value("id").toString().isEmpty()))
+        return chooseId(e);
     QRect biggest;  // a link over two lines has two
     for (const QJsonValue &v : e.value("areas").toArray()) {
         const QRect a(QPoint(v["left"].toInt(), v["top"].toInt()), QPoint(v["right"].toInt() - 1, v["bottom"].toInt() - 1));
@@ -375,9 +385,29 @@ void ScreenPicker::chooseElement(const QJsonObject &e)
     chooseArea(biggest, e.value("kind").toString(), name);
 }
 
+void ScreenPicker::chooseId(const QJsonObject &e)
+{
+    const QString name = e.value("name").toString();
+    m_text.clear();
+    m_area = {};
+    m_point = {e.value("x").toInt(), e.value("y").toInt()};
+    m_isElement = true;
+    m_id = e.value("id").toString();
+    m_label = e.value("kind").toString() + (name.isEmpty() ? QString(" without a text") : " \"" + name + '"');
+    m_ok->setEnabled(!m_id.isEmpty());
+    if (m_id.isEmpty())
+        return say("This Chromium build has no element IDs. Install a newer one, or use another tap step.", true);
+    // Such a number at the end is all that tells it from others.
+    if (m_id.contains('-'))
+        return say("The " + m_label + ", ID " + m_id + ". Others look the same, so the ID only has its place among them. "
+                   "It can become another one when the page gets more or fewer of them.", true);
+    say("The " + m_label + ", ID " + m_id + ".");
+}
+
 void ScreenPicker::chooseArea(const QRect &area, const QString &kind, const QString &name)
 {
     m_text.clear();
+    m_id.clear();
     m_point = area.center();
     m_area = area;
     m_kind = kind;
@@ -391,6 +421,7 @@ void ScreenPicker::chooseArea(const QRect &area, const QString &kind, const QStr
 void ScreenPicker::choose(const QString &text, QPoint point, bool isElement)
 {
     m_area = {};
+    m_id.clear();
     m_kind.clear();
     m_text = text;
     if (m_text.size() > kMaxName && m_text.endsWith("..."))

@@ -11,7 +11,7 @@
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, tap_area, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop,
+    // open, tap, tap_at, tap_area, tap_element, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop,
     // wait_battery, stop, if, else, end_if
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command,
@@ -27,7 +27,9 @@ struct LoopStep {
     int index = 1;            // tap, tab: which of several matches, or tab: its number
     int x = 0, y = 0;         // tap_at. tap_area: its left top corner
     int width = 0, height = 0;  // tap_area
-    QString element;          // tap_area: the kind of element that has to be there, such as button. Empty = any
+    QString element;          // tap_area: the kind of element that has to be there, such as button. Empty = any.
+                              // tap_element: what it was when it was chosen, for people
+    QString id;               // tap_element: the id that Chromium gives it
     QString direction = "up"; // swipe
     int count = 1;            // swipe, sound. rerun: at most how often in a run
     QString key = "back";     // key: back or enter

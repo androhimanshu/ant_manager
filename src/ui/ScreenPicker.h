@@ -58,7 +58,8 @@ class ScreenPicker : public QDialog
     Q_OBJECT
 public:
     enum Want {
-        Element,  // by its text, or its area if it has none. Elsewhere a point
+        Element,  // by its text, or its id or area if it has none. Elsewhere a point
+        Id,       // an element with or without a text, by its id
         Area,     // an element with or without a text, or a frame that is drawn
         Point,    // coordinates
         Text,     // any text on the page, also what can't be tapped
@@ -69,6 +70,8 @@ public:
     QPoint point() const { return m_point; }
     QRect area() const { return m_area; }           // valid = tap anywhere in it
     QString kind() const { return m_kind; }         // of the element there, empty for a frame
+    QString id() const { return m_id; }             // set = tap the element with this id
+    QString label() const { return m_label; }       // what this element is, such as: button "Send"
     bool isElement() const { return m_isElement; }  // point() is the middle of an element with this text
 
 private:
@@ -77,6 +80,7 @@ private:
     void choose(const QString &text, QPoint point, bool isElement);
     void chooseAt(int element, QPoint point);
     void chooseArea(const QRect &area, const QString &kind, const QString &name);
+    void chooseId(const QJsonObject &element);
     void chooseElement(const QJsonObject &element);
     void say(const QString &text, bool problem = false);
 
@@ -86,7 +90,7 @@ private:
     QString m_text;
     QPoint m_point;
     QRect m_area;
-    QString m_kind;
+    QString m_kind, m_id, m_label;
     bool m_isElement = false;
     int m_asked = 0;  // to ignore answers about an earlier click
     QJsonArray m_visible;

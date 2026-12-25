@@ -33,6 +33,10 @@ Reply parseReply(const QString &output);
 // Turns the answer to list or find into one object per element.
 QJsonArray parseElements(const QString &text);
 
+// The id of an element is at the end of its line. Empty if it has none.
+QString elementId(const QString &line);
+bool isElementId(const QString &text);
+
 // Quotes text for the phone's shell.
 QString quoted(QString text);
 

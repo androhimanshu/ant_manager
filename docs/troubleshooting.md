@@ -159,6 +159,8 @@ The messages under [Touch control](#touch-control) apply too.
 | `what is next to it can only be read on the screen` | Swipe to it in a step before. |
 | It stops at a pop-up | Enter the text of its button in **Close pop-ups**. |
 | You can't tell why a loop failed | **RUN HISTORY** has the reason and a picture of the screen. |
+| `there is no element with the id ...` | The page or the element changed. Pick it again. If that happens often, use **Tap text** or **Tap an area**. |
+| `this Chromium build has no element IDs` | Install a newer build of it. |
 | It taps the wrong thing | Several things have the same text. Use **PICK FROM SCREEN**, which finds the right **Match**. |
 | A new tab is left open every round | The loop types text, and the Chromium build doesn't report tab numbers. Use a build that does. |
 

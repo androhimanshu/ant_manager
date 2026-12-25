@@ -20,6 +20,12 @@ TABS = [
 ]
 
 
+# Chromium before it had ids leaves them out.
+ID = "" if os.path.exists(base + "noids") else " id %s"
+if not ID:
+    ID = "%.0s"
+
+
 def read(name, otherwise):
     try:
         with open(base + name) as f:
@@ -99,11 +105,18 @@ def broadcast(args):
     if command == "AT":  # "Price" and its value are next to each other
         x, y = int(extras["x"]), int(extras["y"])
         if 100 <= x < 980 and 850 <= y < 950:
-            return reply('button "Check transaction"')
+            return reply('button "Check transaction"' + ID % "1f0c9a3e")
         if 500 <= x < 780 and 1200 <= y < 1300:  # its left half is covered
-            return reply('text "On top" (not a button)' if x < 640 else "button with no name")
+            return reply('text "On top" (not a button)' if x < 640 else "button with no name" + ID % "00aa11bb-2")
         beside = 860 < int(extras["y"]) < 940 and 1000 < int(extras["x"]) < 1080
         return reply('text "$25.00" (not a button)' if beside else "page background (not a button)")
+    if "element" in extras and ID != "%.0s":
+        if command == "TAP":
+            note("tap element " + extras["element"])
+        known = extras["element"] in ("1f0c9a3e", "00aa11bb-2", "5e5e5e5e")
+        return reply("tap at 1,1: 20 ms, no drift" if known else "error: there is no element with the id " + extras["element"])
+    if "element" in extras:
+        return reply("error: x and y must be screen pixels inside the Chromium window")
     popups = read("popups", [])
     texts = popups[:1] + ["Transaction hash", "Check transaction", "Balance: 12.50 EUR", "Price", "Your address: 203.0.113.7",
                           "Close offer details"]
@@ -130,8 +143,9 @@ def broadcast(args):
     elif command == "SWIPE":
         reply("swipe up: 100 ms")
     else:
-        reply('540,900 button "Check transaction" area 100,850 to 980,950 (880x100)\n'
-              '700,1250 button with no name area 500,1200 to 780,1300 (280x100)')
+        reply('540,900 button "Check transaction" area 100,850 to 980,950 (880x100)' + ID % "1f0c9a3e" + '\n'
+              '700,1250 button with no name area 500,1200 to 780,1300 (280x100)' + ID % "00aa11bb-2" + '\n'
+              '540,3050 link with no name area 100,3000 to 980,3100 (880x100) (off screen, swipe up)' + ID % "5e5e5e5e")
 
 
 tool, args = sys.argv[1], sys.argv[2:]

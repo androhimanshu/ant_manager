@@ -43,7 +43,7 @@ using namespace Theme;
 
 static const struct { const char *type, *name; } kTypeNames[] = {
     {"open", "Open an address"},       {"tap", "Tap text"},
-    {"tap_area", "Tap an area"},
+    {"tap_element", "Tap an element by ID"}, {"tap_area", "Tap an area"},
     {"tap_at", "Tap coordinates"},     {"swipe", "Swipe"},
     {"type", "Type"},                  {"key", "Press a key"},
     {"wait", "Wait"},                  {"wait_page", "Wait for a page"},
@@ -323,6 +323,9 @@ QWidget *LoopsDialog::buildStepForm()
     for (const auto &[name, how] : comparisons)
         m_compare->addItem(name, how);
     m_text = new QLineEdit;
+    m_id = new QLineEdit;
+    m_id->setPlaceholderText("1f0c9a3e");
+    m_id->setToolTip("What Chromium calls the element. PICK FROM SCREEN fills it in.");
     m_index = new QSpinBox;
     m_index->setRange(1, 1000);
     m_index->setToolTip("If several things on the page have this text: which one");
@@ -355,6 +358,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_form->addRow("Condition", m_compare);
     m_form->addRow("Find by", m_tabBy);
     m_form->addRow("Text", m_text);
+    m_form->addRow("ID", m_id);
     m_inner = new QComboBox;
     m_inner->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_inner->setToolTip("It runs on the same phone, with its own number of rounds. The next step starts when it has finished.");
@@ -381,6 +385,7 @@ QWidget *LoopsDialog::buildStepForm()
             showStep();
         });
     connect(m_text, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
+    connect(m_id, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
     connect(m_variable, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
     connect(m_sound, &SoundPicker::changed, this, &LoopsDialog::readStep);
     for (QSpinBox *s : {m_index, m_x, m_y, m_width, m_height, m_count})
@@ -873,6 +878,8 @@ void LoopsDialog::addStep(const QString &kind)
     setDirty(true);
     if (m_form->isRowVisible(m_variable))
         m_variable->setFocus();
+    else if (m_form->isRowVisible(m_id))
+        m_id->setFocus();
     else if (m_form->isRowVisible(m_text))
         m_text->setFocus();
     if (type == "command")
@@ -985,6 +992,7 @@ void LoopsDialog::showStep()
     fillInner(s.type == "loop" ? s.text : QString());
     m_sound->setValue(s.type == "sound" ? s.text : QString("chime"));
     m_index->setValue(s.index);
+    m_id->setText(s.id);
     m_x->setValue(s.x);
     m_y->setValue(s.y);
     m_width->setValue(s.width);
@@ -1008,6 +1016,7 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_from, t == "set");
     m_form->setRowVisible(m_compare, compares);
     m_form->setRowVisible(m_text, text);
+    m_form->setRowVisible(m_id, t == "tap_element");
     m_form->setRowVisible(m_inner, t == "loop");
     m_insert->setVisible(text);
     m_form->setRowVisible(m_tabBy, t == "tab");
@@ -1034,7 +1043,7 @@ void LoopsDialog::showStep()
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
-    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_at" || t == "tab" || t == "wait_text" || (any && s.isRead())
+    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || t == "tab" || t == "wait_text" || (any && s.isRead())
                        || (t == "if" && s.check.endsWith("text")));
     m_pick->setText(t == "tab" ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
     m_pick->setToolTip(t == "tab" ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
@@ -1110,8 +1119,12 @@ void LoopsDialog::readStep()
     if (m_loading || row < 0 || row >= m_loop.steps.size())
         return;
     LoopStep &s = m_loop.steps[row];
-    if (!s.isBlock())
-        s.type = m_type->currentData().toString();
+    const QString type = s.isBlock() ? s.type : m_type->currentData().toString();
+    const QString id = m_id->text().trimmed().toLower();
+    if (s.type != type || s.id != id)
+        s.element.clear();  // it was about the element before
+    s.type = type;
+    s.id = id;
     s.check = m_check->currentData().toString();
     s.name = m_variable->text().trimmed();
     s.from = (s.type == "tab" ? m_tabBy : m_from)->currentData().toString();
@@ -1187,11 +1200,22 @@ bool LoopsDialog::pickFromScreen()
     if (row < 0)
         return false;
     const LoopStep step = m_loop.steps[row];
-    const auto want = step.type == "tap" ? ScreenPicker::Element : step.type == "tap_at" ? ScreenPicker::Point : step.type == "tap_area" ? ScreenPicker::Area : ScreenPicker::Text;
+    const auto want = step.type == "tap" ? ScreenPicker::Element : step.type == "tap_at" ? ScreenPicker::Point : step.type == "tap_area" ? ScreenPicker::Area : step.type == "tap_element" ? ScreenPicker::Id : ScreenPicker::Text;
     ScreenPicker dlg(m_manager, phone(), want, this);
     if (dlg.exec() != QDialog::Accepted || m_steps->currentRow() != row)
         return false;
     const QPoint p = dlg.point();
+    if (!dlg.id().isEmpty()) {
+        LoopStep &s = m_loop.steps[row];
+        s.type = "tap_element";
+        s.id = dlg.id();
+        s.element = dlg.label();
+        refreshStepList();
+        showStep();
+        m_changed = -2;  // to undo on its own
+        setDirty(true);
+        return true;
+    }
     if (dlg.area().isValid()) {
         LoopStep &s = m_loop.steps[row];
         s.type = "tap_area";
@@ -1202,6 +1226,7 @@ bool LoopsDialog::pickFromScreen()
         s.element = dlg.kind();
         refreshStepList();
         showStep();
+        m_changed = -2;  // to undo on its own
         setDirty(true);
         return true;
     }
