@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# A stand-in for adb with four simulated phones, FAKE1 to FAKE4. Their state is
+# in $ANT_FAKE_DIR. What the app runs in a phone's shell is run here, with the
+# commands of the phone from ../shell.
+here=$(dirname "$(readlink -f "$0")")
+: "${ANT_FAKE_DIR:?is not set: this is only for the tests}"
+if [ "$1" = devices ]; then
+  echo "List of devices attached"
+  for i in 1 2 3 4; do echo "FAKE$i device usb:$i model:Phone_$i"; done
+  exit
+fi
+[ "$1 $2" = "forward --list" ] && exit
+[ "$1" = -s ] && { serial=$2; shift 2; }
+if [ "$1" = forward ]; then
+  [ "$2" = --remove ] || cat "$ANT_FAKE_DIR/$serial.port"
+  exit
+fi
+[ "$1" = shell ] || exit 1
+sep=__ANT_SEP__
+case "$2" in
+  *getprop*) printf '%s\n' Fake $sep "Phone ${serial#FAKE}" $sep 14 $sep 34 $sep 0 $sep "  level: 80" $sep "USB powered: true" ;;
+  "settings get global airplane_mode_on") echo 0 ;;
+  *ipify*) ;;  # no internet
+  *) ANT_FAKE_SERIAL=$serial PATH=$here/../shell:$PATH sh -c "$2" ;;
+esac

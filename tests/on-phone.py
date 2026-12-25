@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Tests loops on a real phone: tests/on-phone.py [serial]
+
+The phone must be connected and unlocked, with the custom Chromium installed.
+This starts a copy of Ant Manager with settings of its own, so your loops and
+settings are not touched, and shows the page in examples/page on the phone.
+It leaves a tab with that page open. Stop your own loops on the phone first.
+"""
+import glob
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP = os.path.join(ROOT, "build", "ant-manager")
+PAGE = "http://localhost:8123/"
+NOTES = "/tmp/ant-example.txt"  # where the examples write; the tests use a file of their own
+
+
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=30).stdout
+
+
+def choose_phone():
+    phones = [line.split()[0] for line in adb("devices").splitlines()[1:] if line.split()[1:2] == ["device"]]
+    if len(sys.argv) > 1:
+        if sys.argv[1] not in phones:
+            sys.exit("This phone is not connected.")
+        return sys.argv[1]
+    if len(phones) != 1:
+        sys.exit("No phone is connected." if not phones else "Several phones are connected. Add the serial of one.")
+    return phones[0]
+
+
+def variable_is(name, compare, text):
+    return [{"type": "if", "check": "variable", "name": name, "compare": compare, "text": text, "seconds": 5},
+            {"type": "else"}, {"type": "end_if"}]
+
+
+def set_variable(name, text, source="text"):
+    return {"type": "set", "name": name, "from": source, "text": text, "seconds": 10}
+
+
+OPEN = {"type": "open", "text": PAGE, "seconds": 30}
+# What a variable is compared to, and in which of 3 rounds they are equal.
+COMPARED = [
+    ([], "title", "loop test page", "yyy"),
+    ([], "title", "Example", "nnn"),
+    ([], "url", PAGE, "yyy"),
+    ([], "round", "2", "nyn"),
+    ([set_variable("n", "5")], "n", "5.0", "yyy"),
+    ([], "n", "6", "nnn"),
+    ([set_variable("color", "Blue"), set_variable("other", "blue")], "color", "{other}", "yyy"),
+    ([set_variable("other", "red")], "color", "{other}", "nnn"),
+    ([], "color", "", "nnn"),
+    ([set_variable("nothing", "")], "nothing", "", "yyy"),
+    ([set_variable("count", "1", "add")], "count", "{round}", "yyy"),
+    ([set_variable("out", "printf hello", "command")], "out", "hello", "yyy"),
+]
+
+
+class Phone:
+    def __init__(self, serial, folder):
+        self.serial, self.folder = serial, folder
+        self.key = secrets.token_hex(16)
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            self.port = s.getsockname()[1]
+        self.failed = 0
+
+    def api(self, path, method="GET"):
+        request = urllib.request.Request("http://127.0.0.1:%d/api/%s" % (self.port, path), method=method,
+                                         headers={"X-API-Key": self.key})
+        try:
+            return json.load(urllib.request.urlopen(request, timeout=60))
+        except urllib.error.HTTPError as e:
+            return json.load(e)
+
+    def save(self, name, steps, rounds=1):
+        with open(os.path.join(self.folder, "config/ant_manager/loops", name + ".json"), "w") as f:
+            json.dump({"name": name, "rounds": rounds, "pause": 1, "steps": steps}, f)
+
+    def run(self, name, rounds, limit=240):
+        """Returns the results of the steps in each round, and what it says in the end."""
+        here = "devices/%s/loop" % urllib.parse.quote(self.serial)
+        r = self.api(here + "/start?" + urllib.parse.urlencode({"name": name, "rounds": rounds}), "POST")
+        if not r.get("ok"):
+            return [], str(r.get("error"))
+        seen, end = {}, time.time() + limit
+        while True:
+            s = self.api(here)["status"]
+            seen[s["round"]] = s["results"]
+            if not s["running"]:
+                return [seen.get(i + 1, []) for i in range(rounds)], s["doing"]
+            if time.time() > end:
+                self.api(here + "/stop", "POST")
+                return [], "it took more than %d s" % limit
+            time.sleep(0.1)
+
+    def check(self, what, good, detail=""):
+        self.failed += not good
+        print("%s %s%s" % ("ok  " if good else "FAIL", what, "" if good or not detail else ": %s" % (detail,)), flush=True)
+
+    def finished(self, name, rounds, doing):
+        good = bool(rounds) and all(rounds) and doing.startswith("Finished")
+        self.check(name + " finishes", good, doing)
+        return good
+
+    def notes(self):
+        try:
+            with open(os.path.join(self.folder, "notes")) as f:
+                return f.read().splitlines()
+        except FileNotFoundError:
+            return []
+
+    # ---- the tests
+
+    def variables(self):
+        steps, places = [OPEN], []
+        for before, name, text, equal in COMPARED:
+            steps += before
+            for compare in ("is", "not"):
+                places.append((len(steps), name, compare, text, equal))
+                steps += variable_is(name, compare, text)
+        self.save("Variables", steps, 3)
+        rounds, doing = self.run("Variables", 3)
+        if not self.finished("Variables", rounds, doing):
+            return
+        for at, name, compare, text, equal in places:
+            got = "".join(r[at][:1] for r in rounds)
+            want = equal if compare == "is" else equal.translate(str.maketrans("yn", "ny"))
+            self.check('%s is %sequal to "%s"' % (name, "" if compare == "is" else "not ", text), got == want, got)
+
+    def tabs(self):
+        self.save("Tabs", [
+            OPEN,
+            {"type": "tab", "from": "number", "index": 1, "seconds": 15},
+            {"type": "tab", "from": "text", "text": "loop test page", "index": 1, "seconds": 15},
+            {"type": "wait_page", "text": "localhost:8123", "seconds": 10},
+            set_variable("site", "localhost:8123"),
+            {"type": "tab", "from": "text", "text": "{site}", "index": 1, "seconds": 15},
+            {"type": "rerun", "count": 1},
+        ])
+        rounds, doing = self.run("Tabs", 1)
+        if self.finished("Switching tabs", rounds, doing):
+            self.check("the loop reran once", "rerun 1 time" in doing, doing)
+        self.save("Missing tab", [{"type": "tab", "from": "text", "text": "nowhere.example", "index": 1, "seconds": 5}])
+        doing = self.run("Missing tab", 1)[1]
+        self.check("a tab that isn't open fails", "no open tab" in doing, doing)
+
+    def examples(self):
+        names = {}
+        for path in glob.glob(os.path.join(ROOT, "examples/loops/Example *.json")):
+            with open(path) as f:
+                loop = json.loads(f.read().replace(NOTES, os.path.join(self.folder, "notes")))
+            names[int(loop["name"].split()[1])] = loop["name"]
+            self.save(loop["name"], loop["steps"], loop["rounds"])
+
+        rounds, doing = self.run(names[8], 4)
+        if self.finished(names[8], rounds, doing):
+            self.check("the pop-up is noted correctly",
+                       all((r[1] == "skipped") == (r[3] == "done") != (r[5] == "done") for r in rounds), rounds)
+            self.check("it swipes in every second round", [r[12] for r in rounds] == ["", "done", "", "done"], rounds)
+            self.check("the commands ran", sum("the file is there" in n for n in self.notes()) == 4, self.notes())
+
+        rounds, doing = self.run(names[9], 3)
+        if self.finished(names[9], rounds, doing):
+            self.check("each result has its sound",
+                       all((r[4] == "yes") == (r[5] == "done") != (r[7] == "done") for r in rounds), rounds)
+
+        before = len(self.notes())
+        rounds, doing = self.run(names[10], 6)
+        if self.finished(names[10], rounds, doing):
+            passed, want = 0, []
+            for i, r in enumerate(rounds):
+                passed += r[9] == "yes"
+                if passed >= 2:
+                    want.append("round %d: %s, %d passed" % (i + 1, ["Asha", "Ben", "Chloe"][i % 3], passed))
+            self.check("names and counts are right", self.notes()[before:] == want, self.notes()[before:])
+
+
+def main():
+    if not os.path.exists(APP):
+        sys.exit("Build Ant Manager first, with ./build.sh")
+    serial = choose_phone()
+    if "mDreamingLockscreen=true" in adb("-s", serial, "shell", "dumpsys window"):
+        sys.exit("Unlock the phone first.")
+    folder = tempfile.mkdtemp(prefix="ant-test-")
+    phone = Phone(serial, folder)
+    os.makedirs(os.path.join(folder, "config/ant_manager/loops"))
+    with open(os.path.join(folder, "config/ant_manager/config.json"), "w") as f:
+        json.dump({"host": "127.0.0.1", "port": phone.port, "api_key": phone.key, "sound": False}, f)
+    env = dict(os.environ, **{"XDG_%s_HOME" % k.upper(): os.path.join(folder, k) for k in ("config", "data", "cache")})
+    started = []
+    try:
+        adb("-s", serial, "reverse", "tcp:8123", "tcp:8123")
+        with socket.socket() as s:
+            served = s.connect_ex(("127.0.0.1", 8123)) == 0  # by examples/start-test-page.sh
+        if not served:
+            started.append(subprocess.Popen([sys.executable, "-m", "http.server", "8123", "--bind", "127.0.0.1"],
+                                            cwd=os.path.join(ROOT, "examples/page"),
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        started.append(subprocess.Popen([APP, "--headless"], env=env, stdout=subprocess.DEVNULL))
+        for _ in range(100):  # until it knows the phone
+            time.sleep(0.2)
+            try:
+                if serial in json.dumps(phone.api("devices")):
+                    break
+            except OSError:
+                pass
+        time.sleep(2)
+        phone.variables()
+        phone.tabs()
+        phone.examples()
+    finally:
+        for p in started:
+            p.terminate()
+            p.wait()
+        if not served:
+            adb("-s", serial, "reverse", "--remove", "tcp:8123")
+        shutil.rmtree(folder)
+    print("All tests passed." if not phone.failed else "%d failed." % phone.failed)
+    return phone.failed != 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

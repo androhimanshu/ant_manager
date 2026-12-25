@@ -1,0 +1,341 @@
+#include "WindowTest.h"
+
+#include "Fixture.h"
+#include "ui/LoopsDialog.h"
+#include "ui/StepDelegate.h"
+#include "ui/StepList.h"
+
+#include <QApplication>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QTest>
+#include <QTimer>
+
+static const QString kExample = "Wait Press If Swipe Tap Else End Rerun";
+
+void WindowTest::initTestCase()
+{
+    LoopStep site = step("if", "example.com");
+    site.seconds = 1;
+    QString error;
+    QVERIFY2(LoopStore::save(loopOf({step("open", "https://site.test/tools"), step("tap", "Check transaction"), site, step("key"),
+                                     step("else"), step("wait_text", "Confirmed"), step("end_if")}, 1, "Checker"), &error),
+             qPrintable(error));
+    m_manager.reset(new DeviceManager);
+    m_watcher.reset(new PageWatcher(m_manager.get()));
+    m_runner.reset(new LoopRunner(m_manager.get()));
+    m_server.reset(new ApiServer(m_manager.get(), m_runner.get()));
+    m_window.reset(new MainWindow(m_manager.get(), m_server.get(), m_runner.get()));
+    m_window->show();
+    QTRY_VERIFY_WITH_TIMEOUT(m_manager->get("FAKE1") && m_manager->get("FAKE1")->online(), 10000);
+}
+
+void WindowTest::init()
+{
+    for (QPushButton *b : m_window->findChildren<QPushButton *>())
+        if (b->text() == "LOOPS")
+            b->click();
+    QTRY_VERIFY(m_dialog = m_window->findChild<LoopsDialog *>());
+    m_steps = nullptr;
+    for (QListWidget *l : m_dialog->findChildren<QListWidget *>()) {
+        if (l->objectName() == "loops")
+            m_names = l;
+        if (auto *s = dynamic_cast<StepList *>(l))
+            m_steps = s;
+    }
+    QVERIFY(m_names && m_steps);
+    m_dialog->activateWindow();  // or it gets no focus and no shortcuts
+    QVERIFY(QTest::qWaitForWindowActive(m_dialog));
+    button("NEW")->click();
+    QCOMPARE(m_steps->count(), 0);
+}
+
+void WindowTest::cleanup()
+{
+    if (!m_dialog)
+        return;
+    QTimer::singleShot(200, this, [] {  // it asks about the unsaved loop
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            if (auto *discard = box->button(QMessageBox::Discard))
+                discard->click();
+    });
+    m_dialog->close();
+    QTest::qWait(300);
+    delete m_window->findChild<LoopsDialog *>();
+    m_dialog = nullptr;
+}
+
+void WindowTest::cleanupTestCase()
+{
+    m_window.reset();
+    m_server.reset();
+    m_runner.reset();
+    m_watcher.reset();
+    m_manager.reset();
+}
+
+QPushButton *WindowTest::button(const QString &text) const
+{
+    for (QPushButton *b : m_dialog->findChildren<QPushButton *>())
+        if (b->text() == text)
+            return b;
+    qFatal("There is no button %s", qPrintable(text));
+}
+
+void WindowTest::add(const QString &name)
+{
+    for (QAction *a : button("ADD STEP")->menu()->actions())
+        if (a->text() == name)
+            return a->trigger();
+    qFatal("There is no step %s", qPrintable(name));
+}
+
+void WindowTest::addExample()
+{
+    for (const char *name : {"Wait", "Press a key", "If / else", "Swipe", "Tap coordinates"})
+        add(name);
+    m_steps->setCurrentRow(m_steps->count() - 1);
+    add("Rerun the loop");
+    QCOMPARE(list(), kExample);
+    m_steps->setFocus();
+}
+
+QString WindowTest::list() const
+{
+    QStringList words;
+    for (int i = 0; i < m_steps->count(); ++i)
+        words << m_steps->item(i)->text().section(' ', 0, 0);
+    return words.join(' ');
+}
+
+QPoint WindowTest::at(int row, int dy) const { return {150, m_steps->visualItemRect(m_steps->item(row)).center().y() + dy}; }
+
+static void send(QWidget *w, QEvent::Type type, QPoint p)
+{
+    QMouseEvent e(type, p, w->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                  type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(w, &e);
+}
+
+void WindowTest::press(QPoint p)
+{
+    m_steps->setFocus();
+    send(m_steps->viewport(), QEvent::MouseButtonPress, p);
+}
+void WindowTest::move(QPoint p) { send(m_steps->viewport(), QEvent::MouseMove, p); }
+void WindowTest::release(QPoint p) { send(m_steps->viewport(), QEvent::MouseButtonRelease, p); }
+
+void WindowTest::drag_data()
+{
+    QTest::addColumn<int>("from");
+    QTest::addColumn<int>("to");
+    QTest::addColumn<int>("dy");  // from the middle of that row
+    QTest::addColumn<QString>("result");
+    QTest::addColumn<int>("row");  // where the dragged step is then
+    QTest::newRow("down") << 0 << 1 << 9 << "Press Wait If Swipe Tap Else End Rerun" << 1;
+    QTest::newRow("up") << 7 << 0 << -9 << "Rerun Wait Press If Swipe Tap Else End" << 0;
+    QTest::newRow("an If takes its steps along") << 2 << 0 << -9 << "If Swipe Tap Else End Wait Press Rerun" << 0;
+    QTest::newRow("an If to the end") << 2 << 7 << 9 << "Wait Press Rerun If Swipe Tap Else End" << 3;
+    QTest::newRow("a step into the If") << 1 << 3 << 0 << "Wait If Swipe Press Tap Else End Rerun" << 3;
+    QTest::newRow("between two rows") << 0 << 2 << 16 << "Press If Swipe Wait Tap Else End Rerun" << 3;
+    QTest::newRow("Else moves alone") << 5 << 3 << -9 << "Wait Press If Else Swipe Tap End Rerun" << 3;
+    QTest::newRow("not far enough") << 1 << 1 << 12 << kExample << 1;
+}
+
+void WindowTest::drag()
+{
+    QFETCH(int, from);
+    QFETCH(int, to);
+    QFETCH(int, dy);
+    QFETCH(QString, result);
+    QFETCH(int, row);
+    addExample();
+    const QPoint a = at(from), b = at(to, dy);
+    press(a);
+    for (int i = 1; i <= 8; ++i) {
+        move(a + (b - a) * i / 8);
+        QTest::qWait(10);
+    }
+    QCOMPARE(list(), kExample);  // nothing is moved before the end
+    release(b);
+    QCOMPARE(list(), result);  // and then at once
+    QCOMPARE(m_steps->currentRow(), row);  // still selected, for editing it
+    QCOMPARE(m_steps->selectedItems(), QList<QListWidgetItem *>{m_steps->item(row)});
+    QTest::qWait(500);
+    QCOMPARE(list(), result);
+}
+
+void WindowTest::dragAnimates()
+{
+    addExample();
+    m_steps->setCurrentRow(0);
+    QTest::qWait(50);
+    auto picture = [&] { return m_steps->viewport()->grab().toImage(); };
+    auto frames = [&](QImage *last) {
+        int n = 0;
+        for (int i = 0; i < 50; ++i) {
+            QTest::qWait(12);
+            const QImage now = picture();
+            n += now != *last;
+            *last = now;
+        }
+        return n;
+    };
+    QImage last = picture();
+    press(at(0));
+    move(at(0, 80));
+    QVERIFY(m_steps->isDragging());
+    QVERIFY(frames(&last) >= 4);  // the others slide apart
+    release(at(0, 80));
+    QVERIFY(frames(&last) >= 2);  // and it slides into its place
+    QCOMPARE(m_steps->selectedItems(), QList<QListWidgetItem *>{m_steps->item(3)});  // not the one under the mouse
+    // In the end it looks as if it had always been there.
+    button("UP")->click();
+    button("DOWN")->click();
+    QTest::qWait(50);
+    QCOMPARE(picture(), last);
+}
+
+void WindowTest::dragCancelled_data()
+{
+    QTest::addColumn<QString>("how");
+    QTest::newRow("Esc") << "esc";
+    QTest::newRow("losing focus") << "focus";
+}
+
+void WindowTest::dragCancelled()
+{
+    QFETCH(QString, how);
+    addExample();
+    press(at(0));
+    move(at(3));
+    QVERIFY(m_steps->isDragging());
+    if (how == "esc")
+        QTest::keyClick(m_steps, Qt::Key_Escape);
+    else
+        button("SAVE")->setFocus();
+    QVERIFY(!m_steps->isDragging());
+    release(at(3));
+    QTest::qWait(400);
+    QCOMPARE(list(), kExample);
+    QCOMPARE(m_steps->currentRow(), 0);
+    QVERIFY(m_dialog->isVisible());
+}
+
+void WindowTest::clicksStillSelect()
+{
+    addExample();
+    press(at(1));
+    move(at(1) + QPoint(2, 1));
+    QVERIFY(!m_steps->isDragging());
+    release(at(1));
+    QCOMPARE(m_steps->currentRow(), 1);
+    // Also while a dropped step is still sliding.
+    press(at(0));
+    move(at(0, 40));
+    release(at(0, 40));
+    press(at(4));
+    release(at(4));
+    QCOMPARE(m_steps->currentRow(), 4);
+}
+
+void WindowTest::dragScrolls()
+{
+    for (int i = 0; i < 60; ++i)
+        add(i == 59 ? "Swipe" : "Wait");
+    const int last = m_steps->count() - 1;
+    m_steps->scrollToBottom();
+    QTest::qWait(50);
+    const int bottom = m_steps->verticalScrollBar()->value();
+    QVERIFY(bottom > 0);
+    const QPoint top(150, 2);
+    press(at(last));
+    move(top);
+    QTRY_VERIFY_WITH_TIMEOUT(m_steps->verticalScrollBar()->value() < bottom - 200, 5000);
+    release(top);
+    const int now = m_steps->verticalScrollBar()->value();
+    QTest::qWait(500);
+    QCOMPARE(m_steps->verticalScrollBar()->value(), now);  // the list does not jump
+    QVERIFY(m_steps->item(m_steps->currentRow())->text().startsWith("Swipe"));
+    QVERIFY(m_steps->currentRow() < last && m_steps->count() == last + 1);
+}
+
+void WindowTest::duplicate()
+{
+    addExample();
+    m_steps->setCurrentRow(0);
+    button("DUPLICATE")->click();
+    QCOMPARE(list(), "Wait " + kExample);
+    QCOMPARE(m_steps->currentRow(), 1);
+    m_steps->setCurrentRow(3);
+    button("DUPLICATE")->click();
+    QCOMPARE(list(), QString("Wait Wait Press If Swipe Tap Else End If Swipe Tap Else End Rerun"));
+    QCOMPARE(m_steps->currentRow(), 8);
+    m_steps->setCurrentRow(6);  // an Else alone would break the loop, so this copies its If too
+    button("DUPLICATE")->click();
+    QCOMPARE(m_steps->count(), 19);
+}
+
+void WindowTest::keys()
+{
+    addExample();
+    m_steps->setCurrentRow(0);
+    QTest::keyClick(m_steps, Qt::Key_Down, Qt::AltModifier);
+    QCOMPARE(list(), QString("Press Wait If Swipe Tap Else End Rerun"));
+    QTest::keyClick(m_steps, Qt::Key_Up, Qt::AltModifier);
+    QCOMPARE(list(), kExample);
+    // Also in the middle of a drag, which that ends.
+    press(at(0));
+    move(at(3));
+    QTest::keyClick(m_steps, Qt::Key_D, Qt::ControlModifier);
+    QVERIFY(!m_steps->isDragging());
+    release(at(3));
+    QCOMPARE(list(), "Wait " + kExample);
+}
+
+void WindowTest::limit()
+{
+    addExample();
+    for (int i = 0; i < Loop::kMaxSteps; ++i) {
+        m_steps->setCurrentRow(0);
+        button("DUPLICATE")->click();
+    }
+    QCOMPARE(m_steps->count(), int(Loop::kMaxSteps));
+}
+
+void WindowTest::addEqual()
+{
+    add("If a variable is equal to");
+    QVERIFY(m_steps->currentItem()->text().contains("is equal to"));
+    m_steps->setCurrentRow(m_steps->count() - 1);
+    add("If a variable is not equal to");
+    QVERIFY(m_steps->currentItem()->text().contains("is not equal to"));
+    QCOMPARE(m_steps->count(), 6);
+}
+
+void WindowTest::rerunHasNoTest()
+{
+    addExample();
+    m_steps->setCurrentRow(0);
+    QVERIFY(button("TEST THIS STEP")->isVisible());
+    m_steps->setCurrentRow(7);
+    QVERIFY(!button("TEST THIS STEP")->isVisible());
+}
+
+// The list shows how each step of a running loop went.
+void WindowTest::marks()
+{
+    m_names->setCurrentItem(m_names->findItems("Checker", Qt::MatchExactly).value(0));
+    QCOMPARE(m_steps->count(), 7);
+    auto state = [&](int row) { return m_steps->item(row)->data(StepDelegate::StateRole).toInt(); };
+    QCOMPARE(state(0), int(StepDelegate::Idle));
+    button("START")->click();
+    QTRY_COMPARE_WITH_TIMEOUT(state(0), int(StepDelegate::Running), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(state(5), int(StepDelegate::Done), 20000);
+    QCOMPARE(state(0), int(StepDelegate::Done));
+    QCOMPARE(state(2), int(StepDelegate::No));
+    QVERIFY(state(3) != StepDelegate::Done);
+}

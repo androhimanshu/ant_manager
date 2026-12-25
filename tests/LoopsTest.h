@@ -1,0 +1,42 @@
+#pragma once
+
+#include "DeviceManager.h"
+#include "LoopRunner.h"
+#include "PageWatcher.h"
+
+#include <QObject>
+
+#include <memory>
+
+// Runs loops on simulated phones.
+class LoopsTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void initTestCase();
+    void init();
+    void cleanupTestCase();
+
+    void openWaitsForThePage();
+    void openWithoutTitle();
+    void anElseRuns();
+    void failing();
+    void equalAndNotEqual_data();
+    void equalAndNotEqual();
+    void onlyTheRightStepsRun();
+    void rerun();
+    void rerunInRounds();
+    void rerunUntil();
+    void rerunCanBeStopped();
+    void switchTab_data();
+    void switchTab();
+    void switchToMissingTab();
+    void openGoesBackToItsTab();
+    void sounds();
+    void onSeveralPhones();
+
+private:
+    std::unique_ptr<DeviceManager> m_manager;
+    std::unique_ptr<PageWatcher> m_watcher;
+    std::unique_ptr<LoopRunner> m_runner;
+};

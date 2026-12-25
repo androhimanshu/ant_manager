@@ -34,6 +34,7 @@ void StepList::mousePressEvent(QMouseEvent *e)
     if (m_dragging)
         return;
     reset();
+    m_dragged = false;
     QListWidget::mousePressEvent(e);
     m_pressPos = e->position().toPoint();
     m_pressed = e->button() == Qt::LeftButton ? row(itemAt(m_pressPos)) : -1;
@@ -64,6 +65,8 @@ void StepList::mouseReleaseEvent(QMouseEvent *e)
             endDrag(true);
         }
         m_pressed = -1;
+        if (m_dragged)  // or the list would select the row under the mouse
+            return setState(NoState);
     }
     QListWidget::mouseReleaseEvent(e);
 }
@@ -105,7 +108,7 @@ void StepList::startDrag()
     m_shift = QList<double>(count(), 0);
     m_grab = m_pressPos.y() + scrolled() - m_tops[first];
     m_lift = 0;
-    m_dragging = true;
+    m_dragging = m_dragged = true;
     viewport()->setCursor(Qt::ClosedHandCursor);
     animate();
 }

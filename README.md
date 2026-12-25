@@ -45,3 +45,4 @@ Ant Manager is a Linux desktop app that turns **airplane mode** on and off on ma
 | [API reference](docs/api.md) | Every endpoint, option, response field and error code, with examples |
 | [How it works](docs/how-it-works.md) | ADB commands, public IP lookup, threads, source layout, changing the code |
 | [Troubleshooting](docs/troubleshooting.md) | Fixes for common problems, and known limits |
+| [Tests](tests/README.md) | Running the tests, with simulated phones or a real one |

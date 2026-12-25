@@ -46,6 +46,7 @@ private:
     int m_pressed = -1;               // the row under the mouse button
     QPoint m_pressPos, m_mouse;
     bool m_dragging = false;
+    bool m_dragged = false;  // since the button was pressed, even if that has been cancelled
     int m_first = 0, m_count = 0;  // the lifted rows, also while they settle
     int m_slot = 0;                // how many of the other rows are above them
     double m_grab = 0;             // from the top of the lifted rows to the mouse

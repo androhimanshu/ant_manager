@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Plays nothing, and notes what it would have played.
+basename "${@: -1}" .wav >> "$ANT_FAKE_DIR/sounds"
+sleep 0.2

@@ -11,6 +11,7 @@
 #include <QScopeGuard>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QUrl>
 #include <QDir>
 #include <QThread>
 
@@ -592,6 +593,16 @@ LoopRunner::Result LoopRunner::sound(Run &run, const LoopStep &step, QString *er
 
 // Empties the tab first. Otherwise the next steps could find what they look for
 // on the old page, for example the result of the previous round.
+// Chromium shows the address as the title until it knows the title, or if there is none.
+static bool isAddressAsTitle(const Page &p)
+{
+    auto plain = [](const QString &s) {
+        static const QRegularExpression around("^(https?://)?(www\\.)?|/$");
+        return QUrl::fromPercentEncoding(s.toUtf8()).remove(around);
+    };
+    return plain(p.title) == plain(p.url);
+}
+
 LoopRunner::Result LoopRunner::open(Run &run, const LoopStep &step, QString *error)
 {
     static const QString kBlank = QStringLiteral("about:blank");
@@ -624,9 +635,17 @@ LoopRunner::Result LoopRunner::open(Run &run, const LoopStep &step, QString *err
         run.tab = d->page.tab;
     if (!m_manager->openUrl(run.serial, step.text, run.tab, error))
         return Result::Failed;
-    // The title is set when the new page arrives. Until then it is empty, or still that of the blank page.
+    // The title is set when the new page arrives. Until then it is empty, still that of the
+    // blank page, or the address. The address stays if the page has no title.
+    QElapsedTimer untitled;
     if (!waitUntil(step.seconds, [&](const Page &p) {
-            return !p.url.isEmpty() && p.url != kBlank && !p.title.isEmpty() && p.title != kBlank;
+            if (p.url.isEmpty() || p.url == kBlank || p.title.isEmpty() || p.title == kBlank)
+                return false;
+            if (!isAddressAsTitle(p))
+                return true;
+            if (!untitled.isValid())
+                untitled.start();
+            return untitled.elapsed() >= 2000;
         })) {
         *error = QString("the page did not load within %1 s").arg(step.seconds);
         return Result::Failed;

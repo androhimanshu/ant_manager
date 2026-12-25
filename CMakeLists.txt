@@ -46,3 +46,9 @@ target_compile_options(ant-manager PRIVATE -Wall -Wextra)
 target_link_libraries(ant-manager PRIVATE Qt6::Widgets Qt6::Network Threads::Threads)
 
 install(TARGETS ant-manager RUNTIME DESTINATION bin)
+
+option(ANT_TESTS "Add the tests: see tests/README.md" OFF)
+if(ANT_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
