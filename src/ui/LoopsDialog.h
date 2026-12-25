@@ -56,6 +56,8 @@ private:
     void removeStep();
     void selectStep(int row);
     void showStep();
+    void fillInner(const QString &chosen);  // the loops that a step can run
+    QStringList variableNames() const;      // that this loop and those that it runs set
     void labelText(const LoopStep &s);
     void readStep();         // from the form into m_loop
     void refreshStepList();
@@ -88,7 +90,7 @@ private:
     QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;
-    QComboBox *m_type, *m_check, *m_from, *m_compare, *m_tabBy, *m_direction, *m_key, *m_onFail, *m_phone;
+    QComboBox *m_type, *m_check, *m_from, *m_compare, *m_tabBy, *m_direction, *m_key, *m_onFail, *m_phone, *m_inner;
     SoundPicker *m_sound;
     QFormLayout *m_form;
     QLabel *m_message, *m_state, *m_doing, *m_info, *m_empty, *m_values;

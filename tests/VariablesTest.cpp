@@ -59,7 +59,7 @@ void VariablesTest::stepsAreStored()
     LoopStep byNumber = step("tab");
     byNumber.from = "number";
     byNumber.index = 3;
-    for (const LoopStep &s : {step("rerun", "", 7), tab, byNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", "")}) {
+    for (const LoopStep &s : {step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", "")}) {
         const LoopStep back = LoopStep::fromJson(s.toJson());
         QCOMPARE(back.toJson(), s.toJson());
         QCOMPARE(back.describe(true), s.describe(true));

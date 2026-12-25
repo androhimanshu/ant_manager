@@ -10,7 +10,7 @@
 
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
-    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, if, else, end_if
+    // open, tap, tap_at, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop, if, else, end_if
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, front, failed, round, time, command,
     // variable
@@ -21,7 +21,7 @@ struct LoopStep {
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
-    QString text;             // address, name, typed text, what to wait for, a sound, or a value
+    QString text;             // address, name, typed text, what to wait for, a sound, a value, or the loop to run
     int index = 1;            // tap, tab: which of several matches, or tab: its number
     int x = 0, y = 0;         // tap_at
     QString direction = "up"; // swipe
@@ -91,6 +91,8 @@ struct Loop {
     QStringList variables() const;  // the names that its steps set, in lower case
     // What is wrong if the step uses a variable that no step sets.
     QString unknownVariable(int step, const QStringList &known = {}) const;
+    // Without looking at the variables, or at the loops that this one runs: see LoopStore::problem().
+    QString stepsProblem() const;
     // known: variables that have a value although no step sets them.
     QString problem(const QStringList &known = {}) const;
     QJsonObject toJson() const;
@@ -105,4 +107,14 @@ QStringList names();
 bool load(const QString &name, Loop *loop, QString *error);
 bool save(const Loop &loop, QString *error);
 bool remove(const QString &name);
+
+// Loops can run others, which can run others too. They share their variables.
+// Adds the loop, and those that it runs, to loops. by: the loops that run it, the
+// first one first. Returns what is wrong: one is missing, never ends or runs itself.
+QString collect(const QString &name, const QStringList &by, QMap<QString, Loop> *loops);
+// The variables that the loop and the others set.
+QStringList variables(const Loop &loop, const QMap<QString, Loop> &others);
+// Like Loop::problem(), but also checks the loops that it runs, and returns them in others.
+QString problem(const Loop &loop, const QStringList &known = {}, QMap<QString, Loop> *others = nullptr);
+QStringList runBy(const QString &name);  // the loops with a step that runs this one
 } // namespace LoopStore

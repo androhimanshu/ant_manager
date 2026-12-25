@@ -39,6 +39,8 @@ private slots:
     void addEqual();
     void rerunHasNoTest();
     void marks();
+    void anotherLoop();
+    void renamedInOthers();
 
 private:
     QPushButton *button(const QString &text) const;

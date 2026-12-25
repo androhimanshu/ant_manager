@@ -11,7 +11,7 @@ This builds the tests into `build/tests` and runs them, in about a minute and a 
 | Suite | Tests |
 |---|---|
 | `variables` | Comparing values, variables in texts, and storing and checking steps |
-| `loops` | Running loops: opening pages, If and Else, failing steps, comparing variables, rerunning, switching tabs, sounds, several phones |
+| `loops` | Running loops: opening pages, If and Else, failing steps, comparing variables, rerunning, running other loops, switching tabs, sounds, several phones |
 | `window` | The LOOPS window: dragging and its animation, duplicating, keys, the shortcuts in ADD STEP, and the marks of a running loop |
 
 To run one suite, or one test of it:
@@ -33,7 +33,7 @@ tests/on-phone.py
 
 This takes a few minutes. The phone must be connected and unlocked, with the custom Chromium installed. Build Ant Manager first, and stop your own loops on the phone.
 
-It compares variables, switches tabs, reruns a loop, and runs Examples 8 to 10 on the page in `examples/page`. Example 9 plays short sounds. It uses a copy of Ant Manager with settings of its own, and leaves a tab with the test page open.
+It compares variables, switches tabs, reruns a loop, runs a loop in a loop, and runs Examples 8 to 10 on the page in `examples/page`. Example 9 plays short sounds. It uses a copy of Ant Manager with settings of its own, and leaves a tab with the test page open.
 
 ## Not tested
 

@@ -13,7 +13,7 @@
 #include <QUrl>
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "swipe", "type", "key", "wait", "wait_page", "wait_text",
-                                      "command", "sound", "set", "store_ip", "tab", "rerun", "if", "else", "end_if"};
+                                      "command", "sound", "set", "store_ip", "tab", "rerun", "loop", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text",
                                        "front", "failed", "round", "time", "command", "variable"};
 const QStringList LoopStep::kSources = {"text", "add", "list", "command"};
@@ -119,6 +119,8 @@ QString LoopStep::describe(bool showTyped) const
         return key == "enter" ? "Press Enter" : "Press Back";
     if (type == "rerun")
         return count == 1 ? QString("Rerun the loop, once") : QString("Rerun the loop, up to %1 times").arg(count);
+    if (type == "loop")
+        return text.isEmpty() ? QString("Run another loop") : "Run the loop " + q;
     if (isTabNumber())
         return QString("Switch to tab %1").arg(index);
     if (type == "tab")
@@ -166,13 +168,13 @@ QString LoopStep::describe(bool showTyped) const
 
 QStringList LoopStep::variables() const
 {
-    return isCommand() || type == "sound" || isTabNumber() ? QStringList() : Variables::used(text);
+    return isCommand() || type == "sound" || type == "loop" || isTabNumber() ? QStringList() : Variables::used(text);
 }
 
 LoopStep LoopStep::expanded(const Variables::Map &values, int round) const
 {
     LoopStep s = *this;
-    if (isCommand() || type == "sound")
+    if (isCommand() || type == "sound" || type == "loop")
         return s;
     if (type == "set" && from == "list") {
         const QStringList items = text.split(',');
@@ -262,6 +264,8 @@ QString LoopStep::problem(bool isExpanded) const
         if (count < 1 || count > 100)
             return "the number of times must be 1 to 100";
     }
+    if (type == "loop" && text.trimmed().isEmpty())
+        return "choose the loop to run";
     if (type == "rerun" && (count < 1 || count > Loop::kMaxRounds))
         return QString("the number of reruns must be 1 to %1").arg(Loop::kMaxRounds);
     if (type == "swipe" && (count < 1 || count > 100))
@@ -277,7 +281,7 @@ QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
     if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
-        || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set"
+        || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set" || type == "loop"
         || (type == "tab" && !isTabNumber()))
         o["text"] = text;
     if (type == "if")
@@ -399,7 +403,7 @@ QString Loop::unknownVariable(int step, const QStringList &known) const
     return {};
 }
 
-QString Loop::problem(const QStringList &known) const
+QString Loop::stepsProblem() const
 {
     if (steps.isEmpty())
         return "the loop has no steps";
@@ -415,6 +419,14 @@ QString Loop::problem(const QStringList &known) const
         if (!p.isEmpty())
             return QString("step %1: %2").arg(i + 1).arg(p);
     }
+    return {};
+}
+
+QString Loop::problem(const QStringList &known) const
+{
+    const QString p = stepsProblem();
+    if (!p.isEmpty())
+        return p;
     for (int i = 0; i < steps.size(); ++i) {
         const QString p = unknownVariable(i, known);
         if (!p.isEmpty())
@@ -509,5 +521,80 @@ bool save(const Loop &loop, QString *error)
 }
 
 bool remove(const QString &name) { return QFile::remove(path(name)); }
+
+QString collect(const QString &name, const QStringList &by, QMap<QString, Loop> *loops)
+{
+    if (!by.isEmpty() && by.last() == name)
+        return "a loop can't run itself. Use \"Rerun the loop\" for that";
+    if (by.contains(name))
+        return "the loops would run each other without end: " + (by.mid(by.indexOf(name)) + QStringList{name}).join(" > ");
+    if (loops->contains(name))
+        return {};
+    if (by.size() > 10)
+        return "too many loops run one another";
+    Loop loop;
+    QString error;
+    if (!load(name, &loop, &error))
+        return error;
+    if (loop.rounds == 0)
+        return "the loop \"" + name + "\" runs until it is stopped, so this one would never go on. Give it a number of rounds";
+    for (int i = 0; i < loop.steps.size(); ++i) {
+        if (loop.steps[i].type != "loop" || loop.steps[i].text.isEmpty())
+            continue;
+        error = collect(loop.steps[i].text, by + QStringList{name}, loops);
+        if (!error.isEmpty())
+            return QString("in the loop \"%1\", step %2: %3").arg(name).arg(i + 1).arg(error);
+    }
+    loops->insert(name, loop);
+    return {};
+}
+
+QStringList variables(const Loop &loop, const QMap<QString, Loop> &others)
+{
+    QStringList names = loop.variables();
+    for (const Loop &other : others)
+        names += other.variables();
+    names.removeDuplicates();
+    return names;
+}
+
+QString problem(const Loop &loop, const QStringList &known, QMap<QString, Loop> *others)
+{
+    QMap<QString, Loop> found;
+    QString p = loop.stepsProblem();
+    for (int i = 0; p.isEmpty() && i < loop.steps.size(); ++i) {
+        if (loop.steps[i].type != "loop")
+            continue;
+        p = collect(loop.steps[i].text, {loop.name}, &found);
+        if (!p.isEmpty())
+            p = QString("step %1: %2").arg(i + 1).arg(p);
+    }
+    const QStringList all = known + variables(loop, found);
+    if (p.isEmpty())
+        p = loop.problem(all);
+    for (auto it = found.begin(); p.isEmpty() && it != found.end(); ++it) {
+        p = it->problem(all);
+        if (!p.isEmpty())
+            p = "in the loop \"" + it.key() + "\", " + p;
+    }
+    if (others)
+        *others = found;
+    return p;
+}
+
+QStringList runBy(const QString &name)
+{
+    QStringList list;
+    for (const QString &other : names()) {
+        Loop loop;
+        QString error;
+        if (!load(other, &loop, &error))
+            continue;
+        for (const LoopStep &s : std::as_const(loop.steps))
+            if (s.type == "loop" && s.text == name && !list.contains(other))
+                list << other;
+    }
+    return list;
+}
 
 } // namespace LoopStore

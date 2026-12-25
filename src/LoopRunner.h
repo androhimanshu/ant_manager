@@ -14,7 +14,8 @@
 
 class DeviceManager;
 
-// Runs loops: one at a time on each phone, each on its own thread. The public
+// Runs loops: one at a time on each phone, each on its own thread. A loop can run
+// others as a step, on the same phone and thread. The public
 // methods don't block.
 class LoopRunner : public QObject
 {
@@ -47,6 +48,15 @@ private:
     enum class Result { Ok, Failed, PhoneGone };
 
     void execute(const std::shared_ptr<Run> &run);
+    // How a loop went that has ended, or was stopped.
+    struct Progress {
+        QString error;
+        int round = 0, reruns = 0;
+        QStringList results;  // of its steps, in the last round
+    };
+    // inner: another loop runs it, whose progress status() shows.
+    Progress runRounds(Run &run, const Loop &loop, bool inner);
+    Result runLoop(Run &run, const LoopStep &step, QString *error);
     Result runStep(Run &run, const LoopStep &step, QString *error);
     Result switchTab(Run &run, const LoopStep &step, QString *error);
     Result storeIp(Run &run, QString *error);
@@ -61,7 +71,8 @@ private:
     Result sound(Run &run, const LoopStep &step, QString *error);
     Result open(Run &run, const LoopStep &step, QString *error);
     bool sleep(const Run &run, qint64 ms) const;  // false if stopped
-    void update(const Run &run, const QJsonObject &changes);
+    // ended: the loop no longer counts as running, from the same moment on.
+    void update(const Run &run, const QJsonObject &changes, bool ended = false);
 
     DeviceManager *m_manager;
     mutable QMutex m_lock;

@@ -3,6 +3,7 @@
 #include "Fixture.h"
 
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QTest>
 
 static const QString kPage = "https://site.test/tools";
@@ -53,7 +54,7 @@ void LoopsTest::anElseRuns()
                                              step("else"), step("wait_text", "Confirmed"), step("end_if"), step("swipe")}));
     QCOMPARE(o.results.mid(0, 4), QStringList({"done", "done", "no", ""}));
     QCOMPARE(o.results[5], QString("done"));
-    QCOMPARE(o.results[7], QString("done"));
+    QVERIFY2(o.results[7] == "done", qPrintable(o.results.join(",") + ": " + o.doing));
     QVERIFY(FakePhones::calls("FAKE1").filter("key").isEmpty());
 }
 
@@ -137,6 +138,96 @@ void LoopsTest::rerunCanBeStopped()
     QTRY_VERIFY_WITH_TIMEOUT(!m_runner->isRunning("FAKE1"), 3000);
     QVERIFY(t.elapsed() < 1000);
     QVERIFY2(m_runner->variables("FAKE1")["n"].toInt() < 10, "it runs without any pause");
+}
+
+static void save(const QString &name, const QList<LoopStep> &steps, int rounds = 1)
+{
+    QString error;
+    QVERIFY2(LoopStore::save(loopOf(steps, rounds, name), &error), qPrintable(error));
+}
+
+// All its rounds run before the next step, with the same variables and tab.
+void LoopsTest::anotherLoop()
+{
+    save("Inner", {set("log", "{log} {loop}{round}"), step("open", kPage), step("wait_text", "Check")}, 2);
+    const Outcome o = run(*m_runner, loopOf({set("log", "a"), step("loop", "Inner"), set("log", "{log} {loop}{round}")}, 2, "Outer"));
+    QCOMPARE(o.error, QString());
+    QCOMPARE(o.results, QStringList({"done", "done", "done"}));
+    QCOMPARE(o.variables["log"], QString("a Inner1 Inner2 Outer2"));
+    QCOMPARE(FakePhones::calls("FAKE1").filter("open " + kPage).size(), 4);
+    QVERIFY2(o.doing.startsWith("Finished, 2 rounds"), qPrintable(o.doing));
+}
+
+void LoopsTest::anotherLoopFails()
+{
+    save("Inner", {step("open", kPage), step("tap", "Buy now"), set("n", "9")}, 3);
+    LoopStep inner = step("loop", "Inner");
+    const LoopStep failed = [] { LoopStep s = step("if"); s.check = "failed"; return s; }();
+    const QList<LoopStep> after{failed, set("n", "1"), step("end_if")};
+    Outcome o = run(*m_runner, loopOf(QList<LoopStep>{inner} + after));
+    QCOMPARE(o.results, QStringList({"failed", "", "", ""}));
+    QVERIFY2(o.doing.contains("step 1 (Run the loop \"Inner\"): round 1, step 2 (Tap \"Buy now\")"), qPrintable(o.doing));
+    inner.onFail = "skip";
+    o = run(*m_runner, loopOf(QList<LoopStep>{inner} + after));
+    QCOMPARE(o.results, QStringList({"skipped", "yes", "done", ""}));
+    QCOMPARE(o.variables["n"], QString("1"));
+}
+
+void LoopsTest::anotherLoopIsStopped()
+{
+    LoopStep wait = step("wait");
+    wait.seconds = 60;
+    save("Inner", {set("in", "1"), wait});
+    QString error;
+    QVERIFY2(m_runner->start("FAKE1", loopOf({step("loop", "Inner"), set("n", "1")}), &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(m_runner->status("FAKE1")["doing"].toString() == "\"Inner\", step 2 of 2: Wait 60 seconds", 5000);
+    QCOMPARE(m_runner->status("FAKE1")["step"].toInt(), 1);  // of the outer loop
+    m_runner->stop("FAKE1");
+    QTRY_VERIFY_WITH_TIMEOUT(!m_runner->isRunning("FAKE1"), 3000);
+    QCOMPARE(m_runner->variables("FAKE1")["n"], QString());
+    QVERIFY(m_runner->status("FAKE1")["stopped"].toBool());
+    QCOMPARE(m_runner->status("FAKE1")["results"].toArray().first().toString(), QString("stopped"));
+}
+
+void LoopsTest::loopsInLoops()
+{
+    save("C", {set("log", "{log}c")}, 2);
+    save("B", {set("log", "{log}b"), step("loop", "C"), step("rerun")});
+    const Outcome o = run(*m_runner, loopOf({set("log", ""), step("loop", "B"), step("loop", "C"), set("log", "{log}a")}, 1, "A"));
+    QCOMPARE(o.error, QString());
+    QCOMPARE(o.variables["log"], QString("bccbcccca"));
+}
+
+void LoopsTest::endlessLoopsAreRefused()
+{
+    save("X", {step("loop", "Y")});
+    save("Y", {step("loop", "X")});
+    save("Forever", {step("swipe")}, 0);
+    const std::pair<Loop, const char *> loops[] = {
+        {loopOf({step("loop", "X")}, 1, "Z"), "X > Y > X"},
+        {loopOf({step("loop", "Y")}, 1, "X"), "X > Y > X"},
+        {loopOf({step("loop", "X")}, 1, "X"), "can't run itself"},
+        {loopOf({step("loop", "Forever")}), "until it is stopped"},
+        {loopOf({step("loop", "Gone")}), "no loop named"},
+        {loopOf({step("loop")}), "choose the loop"},
+    };
+    for (const auto &[loop, why] : loops) {
+        QString error;
+        QVERIFY(!m_runner->start("FAKE1", loop, &error));
+        QVERIFY2(error.contains(why), qPrintable(error));
+    }
+}
+
+void LoopsTest::anotherLoopNeedsVariables()
+{
+    save("Greet", {set("text", "Hello {person}")});
+    QString error;
+    QVERIFY(!m_runner->start("FAKE1", loopOf({step("loop", "Greet")}), &error));
+    QVERIFY2(error.contains("Greet") && error.contains("person"), qPrintable(error));
+    const Outcome o = run(*m_runner, loopOf({set("person", "Asha"), step("loop", "Greet"), ifVariable("text", "is", "Hello Asha"),
+                                             step("end_if")}));
+    QCOMPARE(o.error, QString());
+    QCOMPARE(o.results[2], QString("yes"));
 }
 
 void LoopsTest::switchTab_data()

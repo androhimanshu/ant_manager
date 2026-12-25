@@ -18,9 +18,15 @@
 #include <signal.h>
 #include <unistd.h>
 
+#include <utility>
+
 struct LoopRunner::Run {
     QString serial;
     Loop loop;
+    QMap<QString, Loop> others;  // that it runs, as they were at the start
+    QStringList names;           // of the variables that they all set
+    QString name;                // of the loop whose steps are running
+    int skipped = 0;             // steps, in all loops
     std::atomic<bool> stop{false};
     int round = 0;
     bool lastFailed = false;  // the last step of this round, not counting ifs, was skipped
@@ -51,7 +57,8 @@ LoopRunner::~LoopRunner()
 
 bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error, const Variables::Map &variables)
 {
-    *error = loop.problem(variables.keys());
+    QMap<QString, Loop> others;
+    *error = LoopStore::problem(loop, variables.keys(), &others);
     if (!error->isEmpty())
         return false;
     const auto d = m_manager->get(serial);
@@ -62,6 +69,9 @@ bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error, 
     auto run = std::make_shared<Run>();
     run->serial = serial;
     run->loop = loop;
+    run->others = others;
+    run->names = LoopStore::variables(loop, others);
+    run->name = loop.name;
     run->variables = variables;
     {
         QMutexLocker l(&m_lock);
@@ -136,7 +146,7 @@ Variables::Map LoopRunner::variables(const QString &serial) const
     return m_variables.value(serial);
 }
 
-void LoopRunner::update(const Run &run, const QJsonObject &changes)
+void LoopRunner::update(const Run &run, const QJsonObject &changes, bool ended)
 {
     QJsonObject s;
     {
@@ -145,6 +155,8 @@ void LoopRunner::update(const Run &run, const QJsonObject &changes)
         for (auto it = changes.begin(); it != changes.end(); ++it)
             status[it.key()] = it.value();
         s = status;
+        if (ended)
+            m_runs.remove(run.serial);
     }
     emit changed(run.serial, s);
     if (!s.value("running").toBool() || run.stop)
@@ -168,30 +180,42 @@ bool LoopRunner::sleep(const Run &run, qint64 ms) const
     return !run.stop;
 }
 
-void LoopRunner::execute(const std::shared_ptr<Run> &run)
+LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inner)
 {
-    const Loop &loop = run->loop;
-    QString error;
-    int round = 0, skipped = 0, reruns = 0;
+    Progress progress;
+    QString &error = progress.error;
+    int &round = progress.round, &reruns = progress.reruns;
     bool rerun = false;  // a step asked to start again from the top
     QList<int> rerunsOf(loop.steps.size());  // by each step
     const QList<Loop::Block> blocks = loop.blocks();
-    QStringList results(loop.steps.size());
+    QStringList &results = progress.results;
+    results.resize(loop.steps.size());
     const auto now = [] { return QDateTime::currentDateTime().toString(Qt::ISODateWithMs); };
-    while (!run->stop && error.isEmpty() && (rerun || loop.rounds == 0 || round < loop.rounds)) {
+    // Of an inner loop, status() only says what it is doing.
+    const auto show = [&](const QJsonObject &changes) {
+        if (!inner)
+            return update(run, changes);
+        if (!changes.contains("doing"))
+            return;
+        const QString rounds = loop.rounds > 1 ? QString(", round %1 of %2").arg(round).arg(loop.rounds) : QString();
+        const QString step = changes.contains("step") ? QString(", step %1 of %2").arg(changes["step"].toInt()).arg(loop.steps.size())
+                                                      : QString();
+        update(run, {{"doing", QString("\"" + loop.name + "\"" + rounds + step + ": " + changes["doing"].toString())}});
+    };
+    while (!run.stop && error.isEmpty() && (rerun || loop.rounds == 0 || round < loop.rounds)) {
         const bool pause = round > 0 || rerun;
         if (rerun)
             round = 0;
         if (pause)
-            update(*run, {{"doing", rerun ? "Pause before the rerun" : "Pause before the next round"}, {"pausing", true}, {"step_started", now()},
+            show({{"doing", rerun ? "Pause before the rerun" : "Pause before the next round"}, {"pausing", true}, {"step_started", now()},
                           {"results", QJsonArray::fromStringList(results)}});
         rerun = false;
-        if (pause && !sleep(*run, qMax<qint64>(kMinPauseMs, qint64(loop.pause * 1000))))
+        if (pause && !sleep(run, qMax<qint64>(kMinPauseMs, qint64(loop.pause * 1000))))
             break;
-        run->round = ++round;
-        run->lastFailed = false;
+        run.round = ++round;
+        run.lastFailed = false;
         results.fill(QString());
-        for (int i = 0; i < loop.steps.size() && !run->stop; ++i) {
+        for (int i = 0; i < loop.steps.size() && !run.stop; ++i) {
             const LoopStep &step = loop.steps[i];
             if (step.type == "end_if")
                 continue;
@@ -199,11 +223,11 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                 i = blocks[i].next;
                 continue;
             }
-            update(*run, {{"round", round}, {"step", i + 1}, {"doing", step.describe()}, {"pausing", false},
+            show({{"round", round}, {"step", i + 1}, {"doing", step.describe()}, {"pausing", false},
                           {"step_started", now()}, {"results", QJsonArray::fromStringList(results)}});
             if (step.type == "rerun") {
                 results[i] = "done";
-                run->lastFailed = false;
+                run.lastFailed = false;
                 if (rerunsOf[i] >= step.count)
                     continue;  // it did so often enough
                 ++rerunsOf[i];
@@ -212,24 +236,24 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                 break;
             }
             QString why;
-            Result r = runStep(*run, step, &why);
+            Result r = runStep(run, step, &why);
             for (int n = 0; r == Result::Failed && step.onFail == "retry" && n < kRetries; ++n) {
-                if (!sleep(*run, kRetryPauseMs))
+                if (!sleep(run, kRetryPauseMs))
                     break;
-                update(*run, {{"doing", QString("%1 (try %2)").arg(step.describe()).arg(n + 2)}});
-                r = runStep(*run, step, &why);
+                show({{"doing", QString("%1 (try %2)").arg(step.describe()).arg(n + 2)}});
+                r = runStep(run, step, &why);
             }
-            results[i] = r == Result::Ok ? (step.type == "if" ? "yes" : "done") : run->stop ? "stopped" : "failed";
+            results[i] = r == Result::Ok ? (step.type == "if" ? "yes" : "done") : run.stop ? "stopped" : "failed";
             if (r == Result::Ok && step.type == "if")
-                update(*run, {{"condition", true}});
+                show({{"condition", true}});
             else if (r == Result::Ok)
-                run->lastFailed = false;
-            if (r == Result::Ok || run->stop)
+                run.lastFailed = false;
+            if (r == Result::Ok || run.stop)
                 continue;
-            const auto d = m_manager->get(run->serial);
+            const auto d = m_manager->get(run.serial);
             if (step.type == "if" && d && d->online()) {
                 results[i] = "no";
-                update(*run, {{"condition", false}});
+                show({{"condition", false}});
                 i = blocks[i].next - 1;
                 continue;
             }
@@ -245,12 +269,40 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                 break;
             }
             results[i] = "skipped";
-            run->lastFailed = true;
-            update(*run, {{"skipped", ++skipped}});
-            emit m_manager->logMessage("info", QString("%1: skipped %2").arg(run->serial, where));
+            run.lastFailed = true;
+            update(run, {{"skipped", ++run.skipped}});
+            emit m_manager->logMessage("info", QString("%1: skipped %2").arg(run.serial, where));
         }
     }
+    return progress;
+}
 
+// Runs another loop, and only returns once it has ended.
+LoopRunner::Result LoopRunner::runLoop(Run &run, const LoopStep &step, QString *error)
+{
+    const auto it = run.others.constFind(step.text);
+    if (it == run.others.constEnd()) {
+        *error = "there is no loop named \"" + step.text + "\"";
+        return Result::Failed;
+    }
+    const QString name = std::exchange(run.name, step.text);
+    const int round = run.round;
+    const Progress p = runRounds(run, *it, true);
+    run.name = name;
+    run.round = round;
+    *error = p.error;
+    if (!run.stop)
+        emit m_manager->logMessage("info", QString("%1: loop \"%2\", run by \"%3\", %4")
+                                               .arg(run.serial, step.text, name, p.error.isEmpty() ? QString("finished") : "failed in " + p.error));
+    return p.error.isEmpty() && !run.stop ? Result::Ok : Result::Failed;
+}
+
+void LoopRunner::execute(const std::shared_ptr<Run> &run)
+{
+    const Loop &loop = run->loop;
+    const Progress progress = runRounds(*run, loop, false);
+    const QString &error = progress.error;
+    const int round = progress.round, reruns = progress.reruns, skipped = run->skipped;
     const bool stopped = run->stop && error.isEmpty();
     const bool ok = error.isEmpty() && !stopped;
     const auto d = m_manager->get(run->serial);
@@ -260,14 +312,10 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                                       : QString("finished, %1 round%2").arg(round).arg(round == 1 ? "" : "s");
     const QString extra = (reruns ? QString(", rerun %1 time%2").arg(reruns).arg(reruns == 1 ? "" : "s") : QString())
                           + (skipped ? QString(", %1 skipped").arg(skipped) : QString());
-    {
-        QMutexLocker l(&m_lock);
-        m_runs.remove(run->serial);
-    }
-    update(*run, {{"running", false}, {"ok", ok}, {"pausing", false}, {"results", QJsonArray::fromStringList(results)}, {"stopped", stopped},
+    update(*run, {{"running", false}, {"ok", ok}, {"pausing", false}, {"results", QJsonArray::fromStringList(progress.results)}, {"stopped", stopped},
                   {"doing", QString(summary.left(1).toUpper() + summary.mid(1) + extra)},
                   {"error", error.isEmpty() ? QJsonValue() : QJsonValue(error)},
-                  {"ended", QDateTime::currentDateTime().toString(Qt::ISODate)}});
+                  {"ended", QDateTime::currentDateTime().toString(Qt::ISODate)}}, true);
     m_manager->setLoop(run->serial, {false, !error.isEmpty(),
                                      !error.isEmpty() ? QString("Loop failed. Details are in the log.")
                                                       : "Loop " + QString(stopped ? "stopped" : "finished") + " at "
@@ -312,6 +360,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return m_manager->pressKey(run.serial, step.key, error) ? Result::Ok : Result::Failed;
     if (step.type == "command")
         return command(run, step, error);
+    if (step.type == "loop")
+        return runLoop(run, step, error);
     if (step.type == "tab")
         return switchTab(run, step, error);
     if (step.type == "store_ip")
@@ -334,7 +384,7 @@ Variables::Map LoopRunner::values(const Run &run) const
     const auto d = m_manager->get(run.serial);
     const QDateTime now = QDateTime::currentDateTime();
     v["round"] = QString::number(run.round);
-    v["loop"] = run.loop.name;
+    v["loop"] = run.name;
     v["phone"] = d ? Variables::clean(d->title()) : QString();
     v["serial"] = run.serial;
     v["url"] = d ? Variables::clean(d->page.url) : QString();
@@ -493,7 +543,7 @@ LoopRunner::Result LoopRunner::command(Run &run, const LoopStep &step, QString *
     // title could contain other commands.
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     const auto d = m_manager->get(run.serial);
-    for (const QString &name : run.loop.variables())  // also those without a value yet
+    for (const QString &name : run.names)  // also those without a value yet
         env.insert("ANT_" + name.toUpper(), QString());
     const Variables::Map all = values(run);
     for (auto it = all.begin(); it != all.end(); ++it)

@@ -224,6 +224,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Set a variable | Keeps a value for other steps. See [Variables](#variables). |
 | Store IP | Adds the phone's public IP to the [IP history](#ip-history) |
 | Rerun the loop | Starts the loop again from the first step. See below. |
+| Run another loop | Runs another saved loop and waits until it has finished. See below. |
 | If / else | Runs different steps depending on the page. See below. |
 
 **To rearrange steps,** drag them, or use **UP** and **DOWN** (Alt+Up, Alt+Down). While you drag, the other steps slide apart to show where it will land; Esc puts it back. Dragging an **If** takes along everything in it. Its **Else** and **End if** move alone, so that you can change which steps belong to it.
@@ -231,6 +232,14 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 **DUPLICATE** (Ctrl+D) adds a copy of the step below it. For an If, it copies the whole If with the steps in it.
 
 **Rerun the loop** skips the rest of the steps and starts again at round 1, after the pause between rounds. Variables keep their values. **At most** limits how often this step does so in one run; after that, the loop goes on with the next step. Put it in an If to rerun only when something went wrong.
+
+**Run another loop** runs a saved loop on the same phone, for all of its own rounds. The next step starts only when it has finished.
+
+- If the other loop fails, this step fails, and **If it fails** decides what happens next. **STOP** stops both.
+- The two share their variables, so one can use what the other sets. `{loop}` and `{round}` are those of the loop whose step is running.
+- The other loop can run further loops, but not one that is already running it. It needs a number of rounds, as **Until I stop it** would never finish.
+- A run uses the loops as they were saved when it started.
+- When you rename a loop, the loops that run it are updated.
 
 **PICK FROM SCREEN** fills in a tap from what the phone shows now, including the right match.
 

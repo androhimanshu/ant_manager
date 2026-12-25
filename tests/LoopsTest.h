@@ -28,6 +28,12 @@ private slots:
     void rerunInRounds();
     void rerunUntil();
     void rerunCanBeStopped();
+    void anotherLoop();
+    void anotherLoopFails();
+    void anotherLoopIsStopped();
+    void loopsInLoops();
+    void endlessLoopsAreRefused();
+    void anotherLoopNeedsVariables();
     void switchTab_data();
     void switchTab();
     void switchToMissingTab();

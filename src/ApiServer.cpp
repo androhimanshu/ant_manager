@@ -384,7 +384,7 @@ void ApiServer::handle(QTcpSocket *sockRaw, const QString &method, const QString
                 if (!number)
                     return send(400, {{"ok", false}, {"error", "rounds must be a number"}});
             }
-            error = loop.problem();
+            error = LoopStore::problem(loop);
             if (!error.isEmpty())
                 return send(400, {{"ok", false}, {"error", error}});
             if (!m_runner->start(serial, loop, &error))

@@ -42,7 +42,7 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"wait_text", "Wait for text"},   {"command", "Run a command"},
     {"sound", "Play a sound"},        {"set", "Set a variable"},
     {"store_ip", "Store IP"},         {"tab", "Switch to a tab"},
-    {"rerun", "Rerun the loop"},
+    {"rerun", "Rerun the loop"},       {"loop", "Run another loop"},
 };
 
 static QPushButton *button(const QString &text, const QString &tip)
@@ -294,6 +294,10 @@ QWidget *LoopsDialog::buildStepForm()
     m_form->addRow("Condition", m_compare);
     m_form->addRow("Find by", m_tabBy);
     m_form->addRow("Text", m_text);
+    m_inner = new QComboBox;
+    m_inner->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_inner->setToolTip("It runs on the same phone, with its own number of rounds. The next step starts when it has finished.");
+    m_form->addRow("Loop", m_inner);
     m_sound = new SoundPicker(false);
     m_form->addRow("Sound", m_sound);
     m_form->addRow("Match", m_index);
@@ -319,7 +323,7 @@ QWidget *LoopsDialog::buildStepForm()
     for (QSpinBox *s : {m_index, m_x, m_y, m_count})
         connect(s, &QSpinBox::valueChanged, this, &LoopsDialog::readStep);
     connect(m_seconds, &QDoubleSpinBox::valueChanged, this, &LoopsDialog::readStep);
-    for (QComboBox *c : {m_compare, m_direction, m_key, m_onFail})
+    for (QComboBox *c : {m_compare, m_direction, m_key, m_onFail, m_inner})
         connect(c, &QComboBox::currentIndexChanged, this, &LoopsDialog::readStep);
 
     m_insert = button("INSERT VARIABLE", "Use the value of a variable in this text");
@@ -347,7 +351,7 @@ QWidget *LoopsDialog::buildStepForm()
         // The other steps don't run, so use the values of the last run.
         const Variables::Map last = m_runner->variables(phone());
         Variables::Map start;
-        for (const QString &v : m_loop.variables())
+        for (const QString &v : variableNames())
             start[v] = last.value(v);
         run(one, start);
     });
@@ -468,7 +472,10 @@ void LoopsDialog::deleteLoop()
 {
     if (m_savedName.isEmpty())
         return newLoop();
-    if (QMessageBox::question(this, "Delete loop", QString("Delete the loop \"%1\"? This can't be undone.").arg(m_savedName))
+    const QStringList users = LoopStore::runBy(m_savedName);
+    if (QMessageBox::question(this, "Delete loop",
+                              QString("Delete the loop \"%1\"? This can't be undone.").arg(m_savedName)
+                                  + (users.isEmpty() ? QString() : "\n\nIt is run by " + users.join(", ") + ", which won't work without it."))
         != QMessageBox::Yes)
         return;
     LoopStore::remove(m_savedName);
@@ -487,7 +494,7 @@ bool LoopsDialog::save()
     m_loop.pause = m_pause->value();
     QString error = LoopStore::nameProblem(m_loop.name);
     if (error.isEmpty())
-        error = m_loop.problem();
+        error = m_loop.stepsProblem();
     if (error.isEmpty() && m_loop.name != m_savedName && LoopStore::names().contains(m_loop.name)
         && QMessageBox::question(this, "Replace loop",
                                  QString("There already is a loop \"%1\". Replace it?").arg(m_loop.name))
@@ -497,12 +504,30 @@ bool LoopsDialog::save()
         message("Not saved: " + error, false);
         return false;
     }
-    if (!m_savedName.isEmpty() && m_savedName != m_loop.name)
-        LoopStore::remove(m_savedName);  // it was renamed
+    QStringList updated;
+    if (!m_savedName.isEmpty() && m_savedName != m_loop.name) {  // it was renamed
+        for (const QString &name : LoopStore::runBy(m_savedName)) {
+            Loop other;
+            QString ignored;
+            if (name == m_savedName || !LoopStore::load(name, &other, &ignored))
+                continue;
+            for (LoopStep &s : other.steps)
+                if (s.type == "loop" && s.text == m_savedName)
+                    s.text = m_loop.name;
+            if (LoopStore::save(other, &ignored))
+                updated << name;
+        }
+        LoopStore::remove(m_savedName);
+    }
     m_savedName = m_loop.name;
     setDirty(false);
     reloadNames(m_savedName);
-    message("Saved.", true);
+    // It can still be of use to a loop that runs it, and sets the variables that it lacks.
+    const QString problem = LoopStore::problem(m_loop);
+    if (!problem.isEmpty())
+        message("Saved, but it can't run on its own: " + problem, false);
+    else
+        message(updated.isEmpty() ? QString("Saved.") : "Saved, and renamed in " + updated.join(", ") + ".", true);
     return true;
 }
 
@@ -542,6 +567,12 @@ void LoopsDialog::refreshStepList()
     const int row = m_steps->currentRow();
     m_steps->clear();
     const QList<Loop::Block> blocks = m_loop.blocks();
+    QMap<QString, Loop> others;
+    QHash<int, QString> wrong;  // with the loop that a step runs
+    for (int i = 0; i < m_loop.steps.size(); ++i)
+        if (m_loop.steps[i].type == "loop" && !m_loop.steps[i].text.isEmpty())
+            wrong[i] = LoopStore::collect(m_loop.steps[i].text, {m_savedName}, &others);
+    const QStringList known = LoopStore::variables(m_loop, others);
     for (int i = 0; i < m_loop.steps.size(); ++i) {
         const LoopStep &s = m_loop.steps[i];
         auto *item = new QListWidgetItem(s.describe(true), m_steps);
@@ -550,7 +581,8 @@ void LoopsDialog::refreshStepList()
         item->setData(StepDelegate::BlockRole, s.isBlock());
         const QString problem = !s.problem().isEmpty()         ? s.problem()
                                 : !blocks[i].problem.isEmpty() ? blocks[i].problem
-                                                               : m_loop.unknownVariable(i);
+                                                               : !wrong[i].isEmpty()         ? wrong[i]
+                                                               : m_loop.unknownVariable(i, known);
         if (!problem.isEmpty()) {
             item->setData(StepDelegate::ProblemRole, true);
             item->setData(StepDelegate::DetailRole, "incomplete");
@@ -680,6 +712,27 @@ void LoopsDialog::removeStep()
     setDirty(true);
 }
 
+QStringList LoopsDialog::variableNames() const
+{
+    QMap<QString, Loop> others;
+    for (const LoopStep &s : m_loop.steps)
+        if (s.type == "loop" && !s.text.isEmpty())
+            LoopStore::collect(s.text, {m_savedName}, &others);
+    return LoopStore::variables(m_loop, others);
+}
+
+void LoopsDialog::fillInner(const QString &chosen)
+{
+    m_inner->clear();
+    m_inner->addItem("Choose a loop", QString());
+    for (const QString &name : LoopStore::names())
+        if (name != m_savedName)
+            m_inner->addItem(name, name);
+    if (!chosen.isEmpty() && m_inner->findData(chosen) < 0)
+        m_inner->addItem(chosen + " (missing)", chosen);
+    m_inner->setCurrentIndex(m_inner->findData(chosen));
+}
+
 void LoopsDialog::showStep()
 {
     const int row = m_steps->currentRow();
@@ -692,7 +745,8 @@ void LoopsDialog::showStep()
     m_from->setCurrentIndex(qMax(0, m_from->findData(s.from)));
     m_tabBy->setCurrentIndex(qMax(0, m_tabBy->findData(s.from)));
     m_compare->setCurrentIndex(m_compare->findData(s.compare));
-    m_text->setText(s.type == "sound" ? QString() : s.text);
+    m_text->setText(s.type == "sound" || s.type == "loop" ? QString() : s.text);
+    fillInner(s.type == "loop" ? s.text : QString());
     m_sound->setValue(s.type == "sound" ? s.text : QString("chime"));
     m_index->setValue(s.index);
     m_x->setValue(s.x);
@@ -715,6 +769,7 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_from, t == "set");
     m_form->setRowVisible(m_compare, compares);
     m_form->setRowVisible(m_text, text);
+    m_form->setRowVisible(m_inner, t == "loop");
     m_insert->setVisible(text);
     m_form->setRowVisible(m_tabBy, t == "tab");
     m_form->setRowVisible(m_index, t == "tap" || t == "tab");
@@ -811,7 +866,7 @@ void LoopsDialog::readStep()
     s.from = (s.type == "tab" ? m_tabBy : m_from)->currentData().toString();
     s.compare = m_compare->currentData().toString();
     labelText(s);
-    s.text = s.type == "sound" ? m_sound->value() : m_text->text();
+    s.text = s.type == "sound" ? m_sound->value() : s.type == "loop" ? m_inner->currentData().toString() : m_text->text();
     s.index = m_index->value();
     s.x = m_x->value();
     s.y = m_y->value();
@@ -838,7 +893,7 @@ void LoopsDialog::fillVariableMenu()
             readStep();
         });
     };
-    for (const QString &name : m_loop.variables())
+    for (const QString &name : variableNames())
         if (Variables::nameProblem(name).isEmpty())
             add(name);
     if (!menu->isEmpty())

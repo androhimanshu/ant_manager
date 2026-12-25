@@ -156,6 +156,23 @@ class Phone:
         doing = self.run("Missing tab", 1)[1]
         self.check("a tab that isn't open fails", "no open tab" in doing, doing)
 
+    def loops(self):
+        """A loop that runs another one, and waits for it."""
+        self.save("Inner", [OPEN, {"type": "tap", "text": "Close offer", "on_fail": "skip"},  # a pop-up, at random
+                            set_variable("log", "{log}{round}"), {"type": "tap", "text": "Your name"},
+                            {"type": "swipe", "direction": "up", "count": 1}], 2)
+        run = {"type": "loop", "text": "Inner"}
+        steps = [set_variable("log", ""), run, set_variable("log", "{log}!")]
+        at = len(steps)
+        self.save("Outer", steps + variable_is("log", "is", "12!"), 2)
+        rounds, doing = self.run("Outer", 2)
+        if self.finished("A loop in a loop", rounds, doing):
+            self.check("it waits for all rounds of the other loop", all(r[at] == "yes" for r in rounds), rounds)
+        self.save("Inner", [{"type": "tab", "from": "text", "text": "nowhere.example", "index": 1, "seconds": 5}])
+        self.save("Outer", [dict(run, on_fail="skip"), {"type": "swipe", "direction": "up", "count": 1}])
+        rounds, doing = self.run("Outer", 1)
+        self.check("it can be skipped when it fails", rounds == [["skipped", "done"]], doing)
+
     def examples(self):
         names = {}
         for path in glob.glob(os.path.join(ROOT, "examples/loops/Example *.json")):
@@ -219,6 +236,7 @@ def main():
         time.sleep(2)
         phone.variables()
         phone.tabs()
+        phone.loops()
         phone.examples()
     finally:
         for p in started:

@@ -6,6 +6,9 @@
 #include "ui/StepList.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -338,4 +341,52 @@ void WindowTest::marks()
     QCOMPARE(state(0), int(StepDelegate::Done));
     QCOMPARE(state(2), int(StepDelegate::No));
     QVERIFY(state(3) != StepDelegate::Done);
+}
+
+static QComboBox *innerBox(LoopsDialog *d)
+{
+    for (QComboBox *c : d->findChildren<QComboBox *>())
+        if (c->itemText(0) == "Choose a loop")
+            return c;
+    return nullptr;
+}
+
+void WindowTest::anotherLoop()
+{
+    QString error;
+    QVERIFY(LoopStore::save(loopOf({step("swipe")}, 0, "Forever"), &error));
+    add("Run another loop");
+    QVERIFY(m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());  // none is chosen
+    QComboBox *box = innerBox(m_dialog);
+    QVERIFY(box && box->isVisible());
+    QVERIFY(box->findData("Checker") > 0);
+    box->setCurrentIndex(box->findData("Checker"));
+    QCOMPARE(m_steps->item(0)->text(), QString("Run the loop \"Checker\""));
+    QVERIFY(!m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());
+    box->setCurrentIndex(box->findData("Forever"));
+    QVERIFY(m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());
+    QVERIFY(m_steps->item(0)->toolTip().contains("until it is stopped"));
+    LoopStore::remove("Forever");
+}
+
+// Loops that run the renamed one still find it.
+void WindowTest::renamedInOthers()
+{
+    QString error;
+    QVERIFY(LoopStore::save(loopOf({step("swipe")}, 1, "Old name"), &error));
+    QVERIFY(LoopStore::save(loopOf({step("swipe"), step("loop", "Old name")}, 1, "User"), &error));
+    m_dialog->close();
+    delete m_dialog;
+    init();  // reads the names
+    m_names->setCurrentItem(m_names->findItems("Old name", Qt::MatchExactly).value(0));
+    for (QLineEdit *e : m_dialog->findChildren<QLineEdit *>())
+        if (e->text() == "Old name") {
+            e->setText("New name");
+            emit e->textEdited(e->text());
+        }
+    button("SAVE")->click();
+    QVERIFY(!LoopStore::names().contains("Old name") && LoopStore::names().contains("New name"));
+    QCOMPARE(LoopStore::runBy("New name"), QStringList("User"));
+    LoopStore::remove("New name");
+    LoopStore::remove("User");
 }
