@@ -65,7 +65,7 @@ private:
     Result runStep(Run &run, const LoopStep &step, QString *error);
     // Taps a random point in the area, or in the element that is there now.
     Result tapArea(Run &run, const LoopStep &step, QString *error);
-    Result switchTab(Run &run, const LoopStep &step, QString *error);
+    Result switchTab(Run &run, const LoopStep &step, QString *error);  // or closes it
     Result storeIp(Run &run, QString *error);
     // What the page shows after the text of the step, or to the right of it.
     Result readPage(Run &run, const LoopStep &step, QString *error, QString *value);

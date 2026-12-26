@@ -285,7 +285,7 @@ Lines starting with `:` only keep the connection alive. The format is server-sen
 
 ## Touch commands
 
-`POST /api/devices/{serial}/{list|find|at|tap|swipe|type}`
+`POST /api/devices/{serial}/{list|find|at|tap|swipe|type|tabs|tab|close_tab}`
 
 These work only with the custom Chromium build that has touch commands, while it is open on the phone's screen. **They always need an API key.** If none is set, the reply is `403`.
 
@@ -299,6 +299,7 @@ These work only with the custom Chromium build that has touch commands, while it
 | `type` | `text` | Types into the text box that has the focus |
 | `tabs` | | Lists the open tabs in `tabs`, each with `number`, `id`, `title`, `url` and `current` |
 | `tab` | `text`, optional `index`; or `number`; or `id` | Switches to the tab whose address or title has the text, or to the one with that place or id |
+| `close_tab` | The same as `tab` | Closes that tab, without asking |
 
 `index` picks one of several matches and starts at 1. `element` is the `id` of an element from `list` or `find`. Coordinates are screen pixels. `text` can have up to 500 characters on one line. Send it in the body, so it doesn't end up in logs.
 

@@ -63,7 +63,8 @@ QStringList FakePhones::sounds() { return lines("sounds"); }
 void FakePhones::clear()
 {
     for (int i = 1; i <= 4; ++i)
-        QFile::remove(QString("%1/FAKE%2.calls").arg(s_folder).arg(i));
+        for (const char *what : {"calls", "closed"})
+            QFile::remove(QString("%1/FAKE%2.%3").arg(s_folder).arg(i).arg(what));
     QFile::remove(s_folder + "/sounds");
 }
 

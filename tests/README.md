@@ -12,7 +12,7 @@ This builds the tests into `build/tests` and runs them, in about three minutes o
 |---|---|
 | `variables` | Comparing values, variables in texts, storing and checking steps, and importing and exporting loops |
 | `manager` | Airplane mode, the IP history and the HTTP API |
-| `loops` | Running loops: opening pages, If and Else, failing steps, comparing variables, tapping areas and by ID, waiting for an ID, keeping the screen on, reading from the page, pop-ups, the battery, the run history, rerunning, running other loops, switching tabs, sounds, several phones |
+| `loops` | Running loops: opening pages, If and Else, failing steps, comparing variables, tapping areas and by ID, waiting for an ID, keeping the screen on, reading from the page, pop-ups, the battery, the run history, rerunning, running other loops, switching and closing tabs, sounds, several phones |
 | `window` | The LOOPS window: undoing, picking from the screen, dragging and its animation, duplicating, keys, the shortcuts in ADD STEP, and the marks of a running loop |
 
 To run one suite, or one test of it:
@@ -34,7 +34,7 @@ tests/on-phone.py
 
 This takes a few minutes. The phone must be connected and unlocked, with the custom Chromium installed. Build Ant Manager first, and stop your own loops on the phone.
 
-It compares variables, switches tabs, reruns a loop, runs a loop in a loop, reads from the page, closes a pop-up, and runs Examples 8 to 10 on the page in `examples/page`. Example 9 plays short sounds. It uses a copy of Ant Manager with settings of its own, and leaves a tab with the test page open.
+It compares variables, switches and closes tabs, reruns a loop, runs a loop in a loop, reads from the page, closes a pop-up, scrolls while the keyboard is open, and runs Examples 8 to 10 on the page in `examples/page`. Example 9 plays short sounds. It uses a copy of Ant Manager with settings of its own, and closes the tabs that it opened.
 
 ## Not tested
 

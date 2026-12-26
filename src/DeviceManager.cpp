@@ -497,7 +497,7 @@ QJsonObject DeviceManager::touch(const QString &serial, const QString &command, 
             return fail(409, "Ant Manager is closing");
         if (input)
             setBusy(serial, true, command == "tap" ? "Tapping…" : command == "swipe" ? "Swiping…"
-                                  : command == "tab" ? "Switching tabs…" : "Typing…");
+                                  : command == "tab" ? "Switching tabs…" : command == "close_tab" ? "Closing a tab…" : "Typing…");
         reply = Touch::run(serial, shellCommand);
         // Chromium answers when the input starts, and refuses commands until it ends.
         QElapsedTimer waited;

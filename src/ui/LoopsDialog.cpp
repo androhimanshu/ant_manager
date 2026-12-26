@@ -50,6 +50,7 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"wait_text", "Wait for text"},   {"command", "Run a command"},
     {"sound", "Play a sound"},        {"set", "Set a variable"},
     {"store_ip", "Store IP"},         {"tab", "Switch to a tab"},
+    {"close_tab", "Close a tab"},
     {"rerun", "Rerun the loop"},       {"loop", "Run another loop"},
     {"wait_battery", "Wait for the battery"}, {"stop", "Stop the loop"},
 };
@@ -1014,8 +1015,9 @@ void LoopsDialog::showStep()
     m_loading = false;
 
     const QString t = any ? s.type : QString();
+    const bool tab = any && s.isTab();
     const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
-                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || (t == "tab" && !s.isTabNumber());
+                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || (tab && !s.isTabNumber());
     const bool compares = t == "if" && s.check == "variable";
     m_form->setRowVisible(m_type, any && !s.isBlock());
     m_form->setRowVisible(m_check, t == "if");
@@ -1026,12 +1028,12 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_id, any && s.isById());
     m_form->setRowVisible(m_inner, t == "loop");
     m_insert->setVisible(text);
-    m_form->setRowVisible(m_tabBy, t == "tab");
-    m_form->setRowVisible(m_index, t == "tap" || t == "tab");
+    m_form->setRowVisible(m_tabBy, tab);
+    m_form->setRowVisible(m_index, t == "tap" || tab);
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_index)))
         l->setText(s.isTabNumber() ? "Number" : "Match");
     m_index->setToolTip(s.isTabNumber() ? "Its place in the tab overview. It changes when tabs are opened, closed or moved."
-                        : t == "tab"    ? "If several tabs have this text: which one"
+                        : tab           ? "If several tabs have this text: which one"
                                         : "If several things on the page have this text: which one");
     m_form->setRowVisible(m_x, t == "tap_at" || t == "tap_area");
     m_form->setRowVisible(m_y, t == "tap_at" || t == "tap_area");
@@ -1050,10 +1052,10 @@ void LoopsDialog::showStep()
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
-    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || t == "tab" || t == "wait_text" || (any && s.isRead())
+    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || tab || t == "wait_text" || (any && s.isRead())
                        || (any && s.looksAtPage()));
-    m_pick->setText(t == "tab" ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
-    m_pick->setToolTip(t == "tab" ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
+    m_pick->setText(tab ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
+    m_pick->setToolTip(tab ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
     m_test->setVisible(any && t != "else" && t != "end_if" && t != "rerun" && t != "stop");
     m_remove->setToolTip(s.isBlock() ? "Remove the If, Else and End if, but keep the steps in between" : "Remove the step");
     m_up->setEnabled(any && row > 0);
@@ -1074,7 +1076,7 @@ void LoopsDialog::labelText(const LoopStep &s)
         label = "Sites";
         example = "example.com, example.org";
         tip = "One or more sites, separated by commas. Parts such as m.example.com are included.";
-    } else if (what == "tab") {
+    } else if (s.isTab()) {
         example = "example.com";
         tip = "A part of the address or title of the tab";
     } else if (what == "variable") {
@@ -1134,7 +1136,7 @@ void LoopsDialog::readStep()
     s.id = id;
     s.check = m_check->currentData().toString();
     s.name = m_variable->text().trimmed();
-    s.from = (s.type == "tab" ? m_tabBy : m_from)->currentData().toString();
+    s.from = (s.isTab() ? m_tabBy : m_from)->currentData().toString();
     s.compare = m_compare->currentData().toString();
     labelText(s);
     s.text = s.type == "sound" ? m_sound->value() : s.type == "loop" ? m_inner->currentData().toString() : m_text->text();
@@ -1183,7 +1185,7 @@ void LoopsDialog::pick()
     const int row = m_steps->currentRow();
     if (row < 0)
         return;
-    if (m_loop.steps[row].type != "tab") {
+    if (!m_loop.steps[row].isTab()) {
         pickFromScreen();
         return;
     }
@@ -1259,7 +1261,7 @@ bool LoopsDialog::pickFromScreen()
 void LoopsDialog::chooseTab(const QJsonArray &tabs)
 {
     const int row = m_steps->currentRow();
-    if (row < 0 || m_loop.steps[row].type != "tab")
+    if (row < 0 || !m_loop.steps[row].isTab())
         return;
     QDialog dlg(this);
     dlg.setWindowTitle("Pick from open tabs");

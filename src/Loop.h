@@ -19,12 +19,12 @@ struct LoopStep {
     static const QStringList kChecks;
     // text, add, list, command, page: where set gets the value from
     static const QStringList kSources;
-    static const QStringList kTabBy;  // text, number: how tab finds the tab
+    static const QStringList kTabBy;  // text, number: how tab and close_tab find the tab
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
     QString text;             // address, name, typed text, what to wait for, a sound, a value, or the loop to run
-    int index = 1;            // tap, tab: which of several matches, or tab: its number
+    int index = 1;            // tap, tab, close_tab: which of several matches, or the number of the tab
     int x = 0, y = 0;         // tap_at. tap_area: its left top corner
     int width = 0, height = 0;  // tap_area
     QString element;          // tap_area: the kind of element that has to be there, such as button. Empty = any.
@@ -36,7 +36,7 @@ struct LoopStep {
     double seconds = 20;      // wait: how long. open, wait_page, wait_text, command, if: time limit
     QString check = "site";   // if: what to check, one of kChecks
     QString name;             // set, if variable: the name of the variable
-    QString from = "text";    // set: one of kSources. tab: one of kTabBy
+    QString from = "text";    // set: one of kSources. tab, close_tab: one of kTabBy
     QString compare = "is";   // if variable: one of Variables::comparisons()
     QString onFail = "stop";
 
@@ -65,7 +65,8 @@ struct LoopStep {
     static int toPercent(const QString &text);
     // Commands get variables from their environment instead of in their text, which
     // could then contain other commands.
-    bool isTabNumber() const { return type == "tab" && from == "number"; }
+    bool isTab() const { return type == "tab" || type == "close_tab"; }
+    bool isTabNumber() const { return isTab() && from == "number"; }
     bool isCommand() const
     {
         return type == "command" || (type == "if" && check == "command") || (type == "set" && from == "command");

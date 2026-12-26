@@ -224,6 +224,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Run a command | Runs a command on this computer. See [below](#commands). |
 | Play a sound | Plays a [sound](#sounds) on this computer, one or more times, and waits until it ends or a [more important sound](#sounds) replaces it. It plays even when **Beep** is off. |
 | Switch to a tab | Shows another open tab, found by a part of its address or title, or by its number in the tab overview. **PICK FROM OPEN TABS** lists them. |
+| Close a tab | Closes an open tab, found like the one to switch to. See below. |
 | Set a variable | Keeps a value for other steps. See [Variables](#variables). |
 | Store IP | Adds the phone's public IP to the [IP history](#ip-history) |
 | Wait for the battery | Waits until the phone's battery has reached a level, for up to 6 hours |
@@ -269,6 +270,15 @@ The step doesn't scroll. For things with a text, **Tap text** is better: it find
 **Close pop-ups** has the buttons of pop-ups that can get in the way, such as `No thanks; Close offer`. Before each step that taps, types, swipes or looks for a text, the loop taps those that are on the screen. If a step fails and a pop-up turns out to be there, it closes it and tries the step again. The text must be the whole text of the button, so `Close` doesn't tap `Close account`; capitals don't matter. Loops that this one runs do the same. Each text takes a moment to look for, so list only what you need.
 
 **Switch to a tab** finds only tabs that are open: the incognito ones if you are in incognito, else the others. Prefer the address, as numbers change when tabs are opened or closed. A tab that wasn't used for a while loads again, so add a **Wait for** step. The next **Open an address** goes back to the loop's own tab first. This step needs a Chromium build with the `TAB` command.
+
+**Close a tab** closes one tab, without asking. It finds the tab in the same way.
+
+- If several tabs match, it closes only the one that **Match** says, normally the first. If none does, the step fails; choose **skip** if the tab isn't always there.
+- If it was the open tab, Chromium shows another one.
+- The loop can close its own tab too. The next **Open an address** then uses a new one.
+- There is no undo button, but normal tabs are still under *Recent tabs* in Chromium's menu.
+
+It needs a Chromium build with the `CLOSE_TAB` command. With an older one, the step says `no answer from Chromium`.
 
 After a tap that loads something, add a **Wait for** step. The next step then starts as soon as the page is ready. Choose a text that isn't on the page before.
 

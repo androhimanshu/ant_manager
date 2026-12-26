@@ -4,7 +4,7 @@
 The phone must be connected and unlocked, with the custom Chromium installed.
 This starts a copy of Ant Manager with settings of its own, so your loops and
 settings are not touched, and shows the page in examples/page on the phone.
-It leaves a tab with that page open. Stop your own loops on the phone first.
+It closes the tabs that it opened. Stop your own loops on the phone first.
 """
 import glob
 import json
@@ -158,6 +158,49 @@ class Phone:
         self.save("Missing tab", [{"type": "tab", "from": "text", "text": "nowhere.example", "index": 1, "seconds": 5}])
         doing = self.run("Missing tab", 1)[1]
         self.check("a tab that isn't open fails", "no open tab" in doing, doing)
+
+    def close_tab(self):
+        """Closes the page's tab, and only that. The next page then gets a new tab."""
+        own = PAGE + "&close"  # other tabs can have the page of the other tests
+        self.save("Close tab", [
+            {**OPEN, "text": own},
+            {"type": "close_tab", "from": "text", "text": own, "index": 1},
+            {"type": "if", "check": "page", "text": own, "seconds": 0},
+            {"type": "else"},
+            {"type": "end_if"},
+        ])
+        # Those with the test page don't count: Chromium replaces the one of the loop before.
+        before = [t for t in self.open_tabs() if ":8123/" not in t["url"]]
+        rounds, doing = self.run("Close tab", 2)
+        if self.finished("Closing a tab", rounds, doing):
+            self.check("another tab is shown", all(r[2] == "no" for r in rounds), rounds)
+            now = self.open_tabs()
+            self.check("the tab is gone", all(t["url"] != own for t in now), len(now))
+            self.check("the others are still open", {t["id"] for t in before} <= {t["id"] for t in now}, len(now))
+
+    def keyboard(self):
+        """Scrolls while the keyboard is open, which covers the place where swipes usually start."""
+        self.save("Keyboard", [
+            OPEN,
+            {"type": "tap", "text": "Close offer", "on_fail": "skip"},  # a pop-up, at random
+            {"type": "tap", "text": "Your name"},
+            {"type": "type", "text": "Asha"},
+            {"type": "tap", "text": "Load more"},
+            {"type": "wait_text", "text": "Item 20", "seconds": 10},
+        ])
+        rounds, doing = self.run("Keyboard", 3)
+        self.finished("Scrolling with the keyboard open", rounds, doing)
+
+    def open_tabs(self):
+        reply = adb("-s", self.serial, "shell", BROADCAST + "TABS")
+        start = reply.find('data="[')
+        return json.loads(reply[start + 6:reply.rindex('"')]) if start >= 0 else []
+
+    def clean_up(self, before):
+        """Closes the test pages that weren't open before."""
+        for tab in self.open_tabs():
+            if tab["id"] not in before and re.match(r"http://(localhost|127\.0\.0\.1):8123/", tab["url"]):
+                adb("-s", self.serial, "shell", BROADCAST + "CLOSE_TAB --ei id %d" % tab["id"])
 
     def loops(self):
         """A loop that runs another one, and waits for it."""
@@ -354,7 +397,7 @@ def main():
     with open(os.path.join(folder, "config/ant_manager/config.json"), "w") as f:
         json.dump({"host": "127.0.0.1", "port": phone.port, "api_key": phone.key, "sound": False}, f)
     env = dict(os.environ, **{"XDG_%s_HOME" % k.upper(): os.path.join(folder, k) for k in ("config", "data", "cache")})
-    started = []
+    started, before = [], None
     try:
         adb("-s", serial, "reverse", "tcp:8123", "tcp:8123")
         with socket.socket() as s:
@@ -372,8 +415,11 @@ def main():
             except OSError:
                 pass
         time.sleep(2)
+        before = {t["id"] for t in phone.open_tabs()}
         phone.variables()
         phone.tabs()
+        phone.close_tab()
+        phone.keyboard()
         phone.loops()
         phone.serial_no()
         phone.reading()
@@ -385,6 +431,8 @@ def main():
         for p in started:
             p.terminate()
             p.wait()
+        if before is not None:
+            phone.clean_up(before)
         if not served:
             adb("-s", serial, "reverse", "--remove", "tcp:8123")
         shutil.rmtree(folder)

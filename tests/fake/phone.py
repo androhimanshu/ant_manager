@@ -77,8 +77,14 @@ def start(args):
             show(url, "Checker")
 
 
-def switch(extras, text):
-    note("tab " + " ".join("%s=%s" % e for e in sorted(extras.items())))
+def tabs():
+    closed = read("closed", [])
+    return [t for t in TABS if t[0] not in closed]
+
+
+def switch(extras, text, close=False):
+    TABS = tabs()
+    note(("close_tab " if close else "tab ") + " ".join("%s=%s" % e for e in sorted(extras.items())))
     if "id" in extras:
         found = [t for t in TABS if t[0] == int(extras["id"])]
     elif "number" in extras:
@@ -88,8 +94,15 @@ def switch(extras, text):
     if not found:
         return reply('error: no open tab has "%s" in its address or title' % text)
     tab, url, title = found[0]
+    place = "tab %d of %d, id %d" % (TABS.index(found[0]) + 1, len(TABS), tab)
+    if close:
+        write("closed", read("closed", []) + [tab])
+        if read("state", {"tab": OWN_TAB})["tab"] == tab:
+            left = tabs()[0]
+            show(left[1], left[2], left[0])
+        return reply("closed " + place)
     show(url, title, tab)
-    reply("tab %d of %d, id %d" % (TABS.index(found[0]) + 1, len(TABS), tab))
+    reply(place)
 
 
 def broadcast(args):
@@ -112,9 +125,11 @@ def broadcast(args):
     if command == "TABS":
         current = read("state", {"tab": OWN_TAB})["tab"]
         return reply(json.dumps([dict(number=i + 1, id=t[0], url=t[1], title=t[2], current=t[0] == current)
-                                 for i, t in enumerate(TABS)]))
+                                 for i, t in enumerate(tabs())]))
     if command == "TAB":
         return switch(extras, text)
+    if command == "CLOSE_TAB":
+        return switch(extras, text, close=True)
     if command == "AT":  # "Price" and its value are next to each other
         x, y = int(extras["x"]), int(extras["y"])
         if 100 <= x < 980 and 850 <= y < 950:

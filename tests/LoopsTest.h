@@ -36,6 +36,7 @@ private slots:
     void anotherLoopNeedsVariables();
     void switchTab_data();
     void switchTab();
+    void closeTab();
     void switchToMissingTab();
     void openGoesBackToItsTab();
     void sounds();

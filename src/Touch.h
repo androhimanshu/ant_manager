@@ -11,7 +11,7 @@ namespace Touch {
 
 using Params = QHash<QString, QString>;
 
-extern const QStringList kCommands; // list, find, at, tap, swipe, type, tabs, tab
+extern const QStringList kCommands; // list, find, at, tap, swipe, type, tabs, tab, close_tab
 
 // Commands that change something on the phone, rather than only reading it.
 bool isInput(const QString &command);

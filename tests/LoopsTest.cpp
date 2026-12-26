@@ -270,6 +270,19 @@ void LoopsTest::switchToMissingTab()
     QVERIFY2(o.doing.contains("no open tab"), qPrintable(o.doing));
 }
 
+void LoopsTest::closeTab()
+{
+    LoopStep first = step("close_tab");
+    first.from = "number";
+    first.index = 2;
+    // The open tab, one behind it, one that is no longer there, and the first one left by number.
+    const Outcome o = run(*m_runner, loopOf({step("open", kPage), step("tab", "b.org"), step("close_tab", "b.org"),
+                                             set("t", "{title}"), step("close_tab", "a.com/{"), first, step("close_tab", "a.com")}));
+    QCOMPARE(o.results, QStringList({"done", "done", "done", "done", "done", "done", "failed"}));
+    QVERIFY2(o.doing.contains("no open tab"), qPrintable(o.doing));
+    QVERIFY(!o.variables["t"].isEmpty() && o.variables["t"] != "Tab B");
+}
+
 // Or every round would leave another tab.
 void LoopsTest::openGoesBackToItsTab()
 {

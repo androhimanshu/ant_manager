@@ -8,7 +8,7 @@
 
 namespace Touch {
 
-const QStringList kCommands = {"list", "find", "at", "tap", "swipe", "type", "tabs", "tab"};
+const QStringList kCommands = {"list", "find", "at", "tap", "swipe", "type", "tabs", "tab", "close_tab"};
 
 // Typing takes 210 ms per character, and the phone is reserved meanwhile.
 static constexpr int kMaxText = 500;
@@ -23,7 +23,8 @@ static const QString kBroadcast = "am broadcast -f 0x10000000 -a org.chromium.ch
 
 bool isInput(const QString &command)
 {
-    return command == "tap" || command == "swipe" || command == "type" || command == "tab";
+    return command == "tap" || command == "swipe" || command == "type" || command == "tab"
+           || command == "close_tab";
 }
 
 // Quotes text for the phone's shell. Without this, text from an API request
@@ -45,7 +46,7 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
     QString cmd = kBroadcast + command.toUpper();
     const QString text = params.value("text");
     const bool usesText = command == "find" || command == "type"
-                          || ((command == "tap" || command == "tab") && !text.isEmpty());
+                          || ((command == "tap" || command == "tab" || command == "close_tab") && !text.isEmpty());
 
     const QString element = params.value("element");
     if (!element.isEmpty() && (command == "find" || command == "tap")) {
@@ -76,7 +77,7 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
             return fail(command == "tap" ? "text, element, or x and y in screen pixels, is required"
                                          : "x and y in screen pixels are required");
         cmd += QString(" --ei x %1 --ei y %2").arg(x).arg(y);
-    } else if (command == "tab") {
+    } else if (command == "tab" || command == "close_tab") {
         const QString by = params.contains("id") ? "id" : "number";
         bool ok = false;
         const int value = params.value(by).toInt(&ok);

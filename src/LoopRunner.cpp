@@ -464,7 +464,7 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return command(run, step, error);
     if (step.type == "loop")
         return runLoop(run, step, error);
-    if (step.type == "tab")
+    if (step.isTab())
         return switchTab(run, step, error);
     if (step.type == "wait_battery")
         return waitForBattery(run, step, error);
@@ -592,12 +592,13 @@ LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString
     if (!step.isTabNumber())
         params = {{"text", step.text}, {"index", QString::number(step.index)}};
     int status = 0;
-    const QJsonObject r = m_manager->touch(run.serial, "tab", params, "loop", &status);
+    const QJsonObject r = m_manager->touch(run.serial, step.type, params, "loop", &status);
     if (!r.value("ok").toBool()) {
         *error = r.value("error").toString();
         return Result::Failed;
     }
     run.switched = true;
+    const bool closes = step.type == "close_tab";
     // The next steps need the new page, and not the one before.
     static const QRegularExpression rx(", id (\\d+)$");
     const int id = rx.match(r.value("reply").toString()).captured(1).toInt();
@@ -607,9 +608,11 @@ LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString
         const auto d = m_manager->get(run.serial);
         if (!d || !d->online())
             return Result::PhoneGone;
-        if (d->page.known && d->page.tab == id)
+        if (d->page.known && (d->page.tab == id) != closes)
             return Result::Ok;
-    } while (sleep(run, 50) && t.elapsed() < step.seconds * 1000);
+    } while (sleep(run, 50) && t.elapsed() < (closes ? 5 : step.seconds) * 1000);
+    if (closes)  // Chromium said that it did
+        return run.stop ? Result::Failed : Result::Ok;
     *error = QString("the tab did not appear within %1 s").arg(step.seconds);
     return Result::Failed;
 }
