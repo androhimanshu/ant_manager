@@ -49,6 +49,8 @@ private slots:
     void tapElement();
     void tapById();
     void ifId();
+    void screenStaysOn();
+    void slowAnswer();
     void battery();
     void waitForBattery();
     void stopStep();

@@ -5,6 +5,7 @@
 #include "IpHistory.h"
 #include "RunHistory.h"
 #include "Sound.h"
+#include "Touch.h"
 
 #include <QDateTime>
 #include <QHostAddress>
@@ -35,6 +36,7 @@ struct LoopRunner::Run {
     QString name;                // of the loop whose steps are running
     int skipped = 0;             // steps, in all loops
     std::atomic<bool> stop{false};
+    std::atomic<bool> ended{false};
     bool test = false;
     QString stoppedBy;   // the step that stopped it
     QStringList popups;  // of the loop that is running, and of those that run it
@@ -50,12 +52,17 @@ static constexpr int kRetries = 2;
 static constexpr int kRetryPauseMs = 1000;
 static constexpr int kPopupPauseMs = 600;    // for one to disappear
 static constexpr int kMaxPopupsAtOnce = 5;   // so that one that comes back can't block the loop
+// Longer than the renewal plus the 45 s that a tap can hold up other commands. If this app
+// disappears, the phone goes back to normal after that time.
+static constexpr int kAwakeSeconds = 120;
+static constexpr int kRenewAwakeMs = 30000;
+static constexpr int kRetryAwakeMs = 3000;   // while Chromium doesn't answer, such as before the first page
 static constexpr int kPollMs = 400;          // between two looks for a text
 static constexpr int kMinPauseMs = 500;      // so that a failing loop can't spin
 
 LoopRunner::LoopRunner(DeviceManager *manager, QObject *parent) : QObject(parent), m_manager(manager)
 {
-    m_pool.setMaxThreadCount(256);  // they mostly wait, and a loop can run for days
+    m_pool.setMaxThreadCount(512);  // two for each phone. They mostly wait, and a loop can run for days
 }
 
 LoopRunner::~LoopRunner()
@@ -110,7 +117,11 @@ bool LoopRunner::start(const QString &serial, const Loop &loop, QString *error, 
                                                 loop.rounds == 0 ? QString("until stopped")
                                                 : loop.rounds == 1 ? QString("1 round")
                                                                    : QString("%1 rounds").arg(loop.rounds)));
-    m_pool.start([this, run] { execute(run); });
+    m_pool.start([this, run] {
+        execute(run);
+        run->ended = true;
+    });
+    m_pool.start([this, run] { keepAwake(run); });
     return true;
 }
 
@@ -361,6 +372,29 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                                QString("%1: loop \"%2\" %3%4").arg(title, loop.name, summary, extra));
     if (!stopped)
         emit finished(run->serial, ok);
+}
+
+void LoopRunner::keepAwake(const std::shared_ptr<Run> &run)
+{
+    bool told = false, awake = false;
+    while (!run->ended) {
+        const bool ok = Touch::keepAwake(run->serial, kAwakeSeconds).ok;
+        awake |= ok;
+        const auto d = m_manager->get(run->serial);
+        // Chromium reports its page, so it runs, but doesn't know the command.
+        if (!ok && !awake && !told && !run->ended && d && d->online() && d->page.known && d->page.foreground) {
+            told = true;
+            emit m_manager->logMessage("info", d->title() + ": this Chromium build can't keep the screen on. The loop stops "
+                                                            "if the phone turns it off, so set a long screen timeout");
+        }
+        QElapsedTimer t;
+        t.start();
+        while (!run->ended && t.elapsed() < (ok || told ? kRenewAwakeMs : kRetryAwakeMs))
+            QThread::msleep(50);
+    }
+    // Unless another loop has started in the meantime.
+    if (awake && !isRunning(run->serial))
+        Touch::keepAwake(run->serial, 0);
 }
 
 void LoopRunner::remember(const Run &run, const Progress &progress, const QString &result, const QString &summary)

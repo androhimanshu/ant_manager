@@ -450,6 +450,14 @@ Every phone runs the loop at its own pace. If it fails on one, the others go on.
 
 **STOP** lets the current step finish first. Closing the app stops all loops. Changing a loop doesn't affect one that is running.
 
+### Screen
+
+While a loop runs, Ant Manager keeps the phone's screen on, as Android would otherwise turn it off after its usual time, and the loop would stop. This changes no setting on the phone. When the loop ends, the usual time applies again, at the latest two minutes after Ant Manager itself was closed or crashed.
+
+- The phone must be unlocked and its screen on when the loop starts. Ant Manager can't turn the screen on, and the power button still turns it off.
+- A screen that is on for hours uses a lot of battery, so keep the phone charging during long loops.
+- It needs a Chromium build with the `AWAKE` command. With an older one, the log says so. Then set a long screen timeout on the phone.
+
 ### Run history
 
 **RUN HISTORY** in the main window lists the last 200 runs: when, which loop and phone, how long it took, and how it went. For a run that failed, it shows the reason and a picture of the phone's screen at that moment. **TEST THIS STEP** is not listed.

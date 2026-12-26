@@ -490,6 +490,36 @@ void LoopsTest::ifId()
     QCOMPARE(no, QString("no"));
 }
 
+void LoopsTest::screenStaysOn()
+{
+    QFile f(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.awake");
+    const auto asked = [&f] {
+        QStringList l;
+        if (f.open(QIODevice::ReadOnly))
+            l = QString::fromUtf8(f.readAll()).split('\n', Qt::SkipEmptyParts);
+        f.close();
+        return l;
+    };
+    QTest::qWait(500);  // for the end of the loop before
+    f.remove();
+    LoopStep wait = step("wait");
+    wait.seconds = 2;
+    QString error;
+    QVERIFY2(m_runner->start("FAKE1", loopOf({wait}), &error), qPrintable(error));
+    QTRY_COMPARE_WITH_TIMEOUT(asked(), QStringList({"120"}), 1500);
+    QVERIFY(m_runner->isRunning("FAKE1"));
+    QTRY_VERIFY(!m_runner->isRunning("FAKE1"));
+    QTRY_COMPARE(asked(), QStringList({"120", "0"}));
+}
+
+void LoopsTest::slowAnswer()
+{
+    int status = 0;
+    const QJsonObject r = m_manager->touch("FAKE1", "tap", {{"text", "Far down"}}, "test", &status);
+    QCOMPARE(status, 200);
+    QVERIFY2(r["reply"].toString().endsWith("swipes: 9"), qPrintable(r["reply"].toString()));
+}
+
 void LoopsTest::setBattery(int level)
 {
     QFile f(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.battery");

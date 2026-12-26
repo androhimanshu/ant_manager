@@ -40,6 +40,10 @@ bool isElementId(const QString &text);
 // Quotes text for the phone's shell.
 QString quoted(QString text);
 
+// Asks Chromium to keep the screen on for this long from now. 0 = no longer.
+// It does so also while another command is in progress.
+Reply keepAwake(const QString &serial, int seconds);
+
 Reply run(const QString &serial, const QString &shellCommand);
 
 } // namespace Touch

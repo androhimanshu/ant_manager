@@ -2,6 +2,7 @@
 
 #include "Adb.h"
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QRegularExpression>
 
@@ -12,8 +13,13 @@ const QStringList kCommands = {"list", "find", "at", "tap", "swipe", "type", "ta
 // Typing takes 210 ms per character, and the phone is reserved meanwhile.
 static constexpr int kMaxText = 500;
 
-// Chromium gives up after 45 s, and Android stops waiting for it after 60 s.
-static constexpr int kTimeoutMs = 65000;
+// Chromium gives up after 45 s. It answers each broadcast within 6 s, if only to
+// say that it is still working.
+static constexpr int kTimeoutMs = 20000, kGiveUpMs = 65000;
+
+// In the foreground queue of Android. Other apps can block the usual one for
+// minutes, on phones with little memory above all.
+static const QString kBroadcast = "am broadcast -f 0x10000000 -a org.chromium.chrome.browser.";
 
 bool isInput(const QString &command)
 {
@@ -36,7 +42,7 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
     if (!kCommands.contains(command))
         return fail("unknown command, use " + kCommands.join(", "));
 
-    QString cmd = "am broadcast -a org.chromium.chrome.browser." + command.toUpper();
+    QString cmd = kBroadcast + command.toUpper();
     const QString text = params.value("text");
     const bool usesText = command == "find" || command == "type"
                           || ((command == "tap" || command == "tab") && !text.isEmpty());
@@ -183,15 +189,35 @@ QJsonArray parseElements(const QString &text)
     return elements;
 }
 
+Reply keepAwake(const QString &serial, int seconds)
+{
+    return run(serial, kBroadcast + QString("AWAKE --ei seconds %1").arg(seconds));
+}
+
 Reply run(const QString &serial, const QString &shellCommand)
 {
-    const Adb::Result r = Adb::shell(serial, shellCommand, kTimeoutMs);
-    if (!r.started || r.timedOut) {
+    static const QRegularExpression working("^working (\\d+)$");
+    QElapsedTimer timer;
+    timer.start();
+    QString command = shellCommand;
+    while (true) {
+        const Adb::Result r = Adb::shell(serial, command, kTimeoutMs);
         Reply reply;
-        reply.text = r.err;
-        return reply;
+        if (!r.started || r.timedOut) {
+            reply.text = r.err;
+            return reply;
+        }
+        reply = parseReply(r.out.isEmpty() ? r.err : r.out);
+        const QString number = working.match(reply.text).captured(1);
+        if (!reply.ok || number.isEmpty())
+            return reply;
+        if (timer.elapsed() > kGiveUpMs) {
+            reply.ok = false;
+            reply.text = "Chromium is still working on it";
+            return reply;
+        }
+        command = kBroadcast + "WAIT --ei number " + number;
     }
-    return parseReply(r.out.isEmpty() ? r.err : r.out);
 }
 
 } // namespace Touch

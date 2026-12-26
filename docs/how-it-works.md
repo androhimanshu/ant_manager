@@ -98,6 +98,8 @@ Chromium does the work. The custom build receives broadcasts, which only adb may
 
 `Touch::shellCommand` checks the parameters and builds the command. Text is always quoted for the phone's shell, because otherwise text in an API request could run any command on the phone. `Touch::parseReply` and `Touch::parseElements` read the answer.
 
+The broadcasts use Android's foreground queue (`-f 0x10000000`), because other apps can block the usual one for minutes. Android then expects an answer within 10 seconds. If a command takes longer, such as scrolling down a long page, Chromium answers `working` and a number, and `Touch::run` asks for the rest with `WAIT`.
+
 `DeviceManager::touch` holds the phone's lock, so airplane mode can't change in the middle of a tap. Chromium answers when a tap, swipe or typing starts and refuses commands until it ends, so the lock is kept for the time given in the answer.
 
 Closing the app waits for a running command, which can take up to 65 seconds if Chromium is still searching for something to tap.
@@ -111,6 +113,8 @@ Closing the app waits for a running command, which can take up to 65 seconds if 
 **Opening an address** first loads `about:blank`. Otherwise the next step could find what it looks for on the old page, such as the result of the previous round. The page counts as loaded when `PageWatcher` reports a title for it.
 
 **Reading from the page:** `LoopRunner::readPage` finds the label with `FIND`. If no text follows it there, it asks with `AT` what is at a few points to its right.
+
+**Keeping the screen on:** Chromium's own taps don't count as use of the phone. While a loop runs, `LoopRunner::keepAwake` therefore asks Chromium every 30 seconds to keep the screen on for the next 120 seconds.
 
 **Undo:** the loops window keeps copies of the whole loop. Every change ends in `LoopsDialog::setDirty`, which stores the one before.
 

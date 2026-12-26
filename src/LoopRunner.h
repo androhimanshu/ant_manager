@@ -51,6 +51,8 @@ private:
     enum class Result { Ok, Failed, PhoneGone };
 
     void execute(const std::shared_ptr<Run> &run);
+    // Keeps the screen on until the run has ended. On a thread of its own, as steps can take long.
+    void keepAwake(const std::shared_ptr<Run> &run);
     // How a loop went that has ended, or was stopped.
     struct Progress {
         QString error;

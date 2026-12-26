@@ -96,6 +96,19 @@ def broadcast(args):
     command = args[args.index("-a") + 1].split(".")[-1]
     extras = {args[i + 1]: args[i + 2] for i, a in enumerate(args) if a in ("--es", "--ei")}
     text = extras.get("text", "")
+    if command == "AWAKE":  # noted elsewhere, as every loop does it
+        with open(base + "awake", "a") as f:
+            f.write(extras["seconds"] + "\n")
+        return reply("awake for %s s" % extras["seconds"])
+    if command == "WAIT":  # the second time, it is done
+        if read("asked", 0):
+            return reply("tap at 1,1: 20 ms, no drift, swipes: 9")
+        write("asked", 1)
+        return reply("working " + extras["number"])
+    if command == "TAP" and text == "Far down":
+        note("tap Far down")
+        write("asked", 0)
+        return reply("working 17")
     if command == "TABS":
         current = read("state", {"tab": OWN_TAB})["tab"]
         return reply(json.dumps([dict(number=i + 1, id=t[0], url=t[1], title=t[2], current=t[0] == current)

@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import tempfile
 import time
 import urllib.error
@@ -23,6 +24,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "build", "ant-manager")
+BROADCAST = "am broadcast -f 0x10000000 -a org.chromium.chrome.browser."
 PAGE = "http://localhost:8123/?%d" % time.time()  # so that Chromium takes no old copy
 NOTES = "/tmp/ant-example.txt"  # where the examples write; the tests use a file of their own
 
@@ -197,10 +199,11 @@ class Phone:
 
     def reading(self):
         """Reads from the page, closes the pop-up, stops itself, and looks at the battery."""
-        self.save("Reading", [
-            OPEN, {"type": "tap", "text": "Your name"}, {"type": "type", "text": "Asha"}, {"type": "tap", "text": "Send form"},
+        self.save("Reading", [  # the price first, as filling in the form can scroll it away
+            OPEN, {"type": "wait_text", "text": "Count me"},
+            set_variable("price", "Price", "page"), {"type": "tap", "text": "Your name"}, {"type": "type", "text": "Asha"}, {"type": "tap", "text": "Send form"},
             {"type": "wait_text", "text": "Thank you", "seconds": 10},
-            set_variable("who", "Thank you,", "page"), set_variable("price", "Price", "page"),
+            set_variable("who", "Thank you,", "page"),
             *variable_is("who", "is", "Asha!"), *variable_is("price", "is", "25.00 EUR"),
             {"type": "if", "check": "battery", "text": "1"}, {"type": "end_if"},
             {"type": "wait_battery", "text": "1", "seconds": 5}, {"type": "stop"}, {"type": "swipe", "direction": "up", "count": 1},
@@ -213,11 +216,11 @@ class Phone:
         for i in range(4):  # the pop-up comes at random
             rounds, doing = self.run("Reading", 1)
             r = rounds[0] if rounds else []
-            self.check("Reading, pop-ups and stop, run %d" % (i + 1), "Stopped by step 17" in doing, doing)
+            self.check("Reading, pop-ups and stop, run %d" % (i + 1), "Stopped by step 18" in doing, doing)
             if "Stopped by" in doing:
-                self.check("the text next to a label is read", r[7] == "yes", r)
-                self.check("a value in an element of its own is read", r[10] == "yes", r)
-                self.check("the battery isn't below 1%", r[13] == "no", r)
+                self.check("the text next to a label is read", r[8] == "yes", r)
+                self.check("a value in an element of its own is read", r[11] == "yes", r)
+                self.check("the battery isn't below 1%", r[14] == "no", r)
         self.save("Fails", [OPEN, {"type": "tap", "text": "Close offer", "on_fail": "skip"},
                             {"type": "tab", "from": "text", "text": "nowhere.example", "index": 1, "seconds": 5}])
         self.run("Fails", 1)
@@ -234,7 +237,7 @@ class Phone:
         rounds, doing = self.run("Areas", 1)
         if not self.finished("Opening the page for areas", rounds, doing):
             return
-        shown = adb("-s", self.serial, "shell", "am broadcast -a org.chromium.chrome.browser.LIST")
+        shown = adb("-s", self.serial, "shell", BROADCAST + "LIST")
         found = re.search(r'button "Count me" area (\d+),(\d+) to (\d+),(\d+)', shown)
         if not found:
             return self.check("the button is on the screen", False, shown)
@@ -253,7 +256,7 @@ class Phone:
     def ids(self):
         """Taps elements by their ids, in pages that are loaded again. Needs a Chromium that has them."""
         def shown():
-            lines = adb("-s", self.serial, "shell", "am broadcast -a org.chromium.chrome.browser.LIST --ez all true")
+            lines = adb("-s", self.serial, "shell", BROADCAST + "LIST --ez all true")
             return re.findall(r'(\S+(?: \S+)?) "([^"\n]*)" area .* id ([0-9a-f]{8}(?:-\d+)?)"?\r?$', lines, re.M)
         opened = [OPEN, {"type": "wait_text", "text": "Count me"}, {"type": "tap", "text": "Close offer", "on_fail": "skip"}]
         self.save("Ids", opened)
@@ -288,6 +291,25 @@ class Phone:
         self.save("Ids", [{"type": "tap_element", "id": "deadbeef"}])
         doing = self.run("Ids", 1)[1]
         self.check("an id that isn't there fails", "no element with the id" in doing, doing)
+
+    def screen(self):
+        """Chromium keeps the screen on while a loop runs, and no longer. Needs a Chromium that can."""
+        def held():
+            return "SCREEN_BRIGHT_WAKE_LOCK 'Chromium:Awake'" in re.sub(" +", " ", adb("-s", self.serial, "shell", "dumpsys power"))
+        if "awake for" not in adb("-s", self.serial, "shell", BROADCAST + "AWAKE --ei seconds 0"):
+            print("skip screen: this Chromium can't keep it on")
+            return
+        time.sleep(1)
+        before = held()
+        self.save("Screen", [OPEN, OPEN, {"type": "wait", "seconds": 6}])  # in the same tab
+        seen = []
+        looking = threading.Thread(target=lambda: (time.sleep(3), seen.append(held())))
+        looking.start()
+        rounds, doing = self.run("Screen", 1)
+        looking.join()
+        time.sleep(3)
+        after = held()
+        self.check("the screen is kept on during a loop only", (before, seen, after) == (False, [True], False), (before, seen, after, doing))
 
     def examples(self):
         names = {}
@@ -357,6 +379,7 @@ def main():
         phone.reading()
         phone.areas()
         phone.ids()
+        phone.screen()
         phone.examples()
     finally:
         for p in started:
