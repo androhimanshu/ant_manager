@@ -28,6 +28,7 @@ signals:
     void touchRequested(const QString &serial);
     void loopRequested(const QString &serial, const QPoint &menuPosition);
     void loopStopRequested(const QString &serial);
+    void personDone(const QString &serial);  // with the CAPTCHA that the loop waits for
 
 private:
     QString m_serial, m_color;
@@ -36,5 +37,5 @@ private:
     QLabel *m_name, *m_page, *m_meta, *m_note;
     Readout *m_ip;
     PhoneButton *m_phone;
-    QPushButton *m_toggle, *m_cycle, *m_touch, *m_loop;
+    QPushButton *m_toggle, *m_cycle, *m_touch, *m_loop, *m_continue;
 };

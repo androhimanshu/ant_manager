@@ -64,7 +64,11 @@ PhoneModule::PhoneModule(const QString &serial, QWidget *parent) : PanelModule(p
     connect(m_loop, &QPushButton::clicked, this, [this] {
         m_looping ? emit loopStopRequested(m_serial) : emit loopRequested(m_serial, m_loop->mapToGlobal(QPoint(0, m_loop->height())));
     });
-    for (QPushButton *b : {m_toggle, m_cycle, m_touch, m_loop}) {
+    m_continue = new QPushButton("CONTINUE");
+    m_continue->setToolTip("You have completed the CAPTCHA on the phone. The loop usually notices by itself.");
+    m_continue->setVisible(false);
+    connect(m_continue, &QPushButton::clicked, this, [this] { emit personDone(m_serial); });
+    for (QPushButton *b : {m_continue, m_toggle, m_cycle, m_touch, m_loop}) {
         b->setObjectName("small");
         b->setCursor(Qt::PointingHandCursor);
         row->addWidget(b, 1);
@@ -161,6 +165,8 @@ void PhoneModule::updateFrom(const Device &d)
     if (d.online() && d.loop.running) {
         note = d.loop.text;
         noteColor = d.loop.failed ? Amber : Legend;
+        if (d.loop.failed)  // a CAPTCHA: the time left gets the line of the step number
+            note = note.section('\n', 1).replace(", ", "\n");
     } else if (d.busy) {
         note = d.busyText;
         noteColor = Legend;
@@ -190,6 +196,17 @@ void PhoneModule::updateFrom(const Device &d)
     m_cycle->setEnabled(ready);
     m_touch->setEnabled(d.online());
     m_looping = d.loop.running;
+    // It takes the place of the two that would get in the way then.
+    const bool needsPerson = d.online() && d.loop.running && d.loop.failed;
+    if (needsPerson) {
+        m_toggle->hide();
+        m_cycle->hide();
+    }
+    m_continue->setVisible(needsPerson);
+    if (!needsPerson) {
+        m_toggle->show();
+        m_cycle->show();
+    }
     m_loop->setText(m_looping ? "STOP" : "LOOP");
     m_loop->setToolTip(m_looping ? "Stop the loop after the current step" : "Choose a loop to run on this phone");
     m_loop->setEnabled(d.online() || m_looping);

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAPTCHA test page</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,">
+</head>
+<body>
+<h1>CAPTCHA test page</h1>
+<p>Cloudflare's CAPTCHA with <a href="https://developers.cloudflare.com/turnstile/troubleshooting/testing/">its official test keys</a>. They protect nothing, and only work for testing.</p>
+
+<section><h2 id="kind"></h2>
+<div id="box"></div>
+<p class="result" id="state">Loading…</p></section>
+
+<section><h2>Choose another</h2>
+<p><a href="?auto">Verifies by itself</a></p>
+<p><a href="?ask">Asks for a tick</a></p>
+<p><a href="?fail">Always fails</a></p></section>
+
+<script>
+const kinds = {
+  auto: ['Verifies by itself', '1x00000000000000000000AA'],
+  ask: ['Asks for a tick', '3x00000000000000000000FF'],
+  fail: ['Always fails', '2x00000000000000000000AB'],
+};
+const [name, sitekey] = kinds[location.search.slice(1)] || kinds.auto;
+const state = text => { document.getElementById('state').textContent = text; };
+document.getElementById('kind').textContent = name;
+
+function show() {
+  state('Not completed yet');
+  turnstile.render('#box', {
+    sitekey,
+    callback: () => state('Completed'),
+    'expired-callback': () => state('Expired'),
+    'error-callback': () => { state('Failed'); return true; },
+  });
+}
+</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=show" async defer
+        onerror="state('Could not load it. This page needs internet.')"></script>
+</body>
+</html>

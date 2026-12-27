@@ -51,6 +51,7 @@ private slots:
     void addByPicking();
     void popups();
     void ifCaptcha();
+    void continueOnDashboard();
     void newSteps();
     void runHistory();
     void addEqual();

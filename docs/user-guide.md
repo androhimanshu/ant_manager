@@ -342,7 +342,7 @@ Add your own steps before or after the wait, such as **Play a sound** or **Run a
 
 - Loops only notice a CAPTCHA where you put this If, or the wait on its own. Put it where one can appear, such as after opening a page.
 - While it waits, the loop does nothing on the phone and keeps the screen on. The dashboard and the LOOPS window show the time left, and a [sound](#sounds) plays at once and then every minute. Ant Manager never taps or solves a CAPTCHA itself.
-- Complete it on the phone. The loop notices when it is ticked or gone, and goes on. If it doesn't notice, press **CONTINUE** in the LOOPS window, with that phone chosen.
+- Complete it on the phone. The loop notices when it is ticked or gone, and goes on. If it doesn't notice, press **CONTINUE** in that phone's box on the dashboard, or in the LOOPS window with that phone chosen. On the dashboard, it takes the place of **TOGGLE** and **CYCLE** during the wait.
 - It knows the usual boxes of reCAPTCHA, hCaptcha and Cloudflare by their English names, and Cloudflare's page "Just a moment...". It doesn't notice those in other languages, or other kinds, such as letters in a picture.
 - It needs a recent Chromium build. Older ones don't report that a box is ticked, and miss everything on pages that have their form in a frame (`<fieldset>`).
 
@@ -449,6 +449,8 @@ mkdir -p ~/.config/ant_manager/loops && cp -n examples/loops/*.json ~/.config/an
 | Example 10 | Take a name from a list each round, use it in a form, and count the checks that passed |
 
 The page behaves at random, so the rounds take different paths.
+
+`http://localhost:8123/captcha.html` shows Cloudflare's CAPTCHA with its official test keys, for trying out [If a CAPTCHA appears](#if--else). Add `?auto` for one that verifies by itself, `?ask` for one that asks for a tick, or `?fail` for one that always fails. Unlike the rest, it needs internet, as the CAPTCHA comes from Cloudflare.
 
 ### Import and export
 

@@ -24,6 +24,7 @@ signals:
     void touchRequested(const QString &serial);
     void loopRequested(const QString &serial, const QPoint &menuPosition);
     void loopStopRequested(const QString &serial);
+    void personDone(const QString &serial);
 
 protected:
     void resizeEvent(QResizeEvent *e) override;

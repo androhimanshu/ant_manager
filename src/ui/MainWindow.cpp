@@ -259,6 +259,7 @@ void MainWindow::build()
     connect(m_network, &NetworkView::ipCheckRequested, this, [this](const QString &s) { m_manager->checkPublicIpAsync(s, 0); });
     connect(m_network, &NetworkView::loopRequested, this, &MainWindow::showLoopMenu);
     connect(m_network, &NetworkView::loopStopRequested, m_runner, &LoopRunner::stop);
+    connect(m_network, &NetworkView::personDone, m_runner, &LoopRunner::personIsDone);
     connect(m_network, &NetworkView::touchRequested, this, &MainWindow::openTouch);
     wl->addWidget(m_network, 1);
     m_empty = new QLabel("No phones found. Plug a phone in over USB with USB debugging turned on, "

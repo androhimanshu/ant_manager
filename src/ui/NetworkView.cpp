@@ -123,6 +123,7 @@ void NetworkView::setDevices(const DeviceList &devices)
             connect(m, &PhoneModule::touchRequested, this, &NetworkView::touchRequested);
             connect(m, &PhoneModule::loopRequested, this, &NetworkView::loopRequested);
             connect(m, &PhoneModule::loopStopRequested, this, &NetworkView::loopStopRequested);
+            connect(m, &PhoneModule::personDone, this, &NetworkView::personDone);
             m_modules.insert(d.serial, m);
             m_side[m_side[1].size() < m_side[0].size()].append(m);
             m->show();

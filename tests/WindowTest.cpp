@@ -2,6 +2,7 @@
 
 #include "Fixture.h"
 #include "ui/LoopsDialog.h"
+#include "ui/PhoneModule.h"
 #include "RunHistory.h"
 #include "ui/RunHistoryDialog.h"
 #include "ui/ScreenPicker.h"
@@ -605,6 +606,37 @@ void WindowTest::ifCaptcha()
     QCOMPARE(loop.steps[1].seconds, 300.0);
     QVERIFY(!button("CONTINUE")->isVisible());
     LoopStore::remove("Asks");
+}
+
+// The phone's box has the button only while a loop waits for a person.
+void WindowTest::continueOnDashboard()
+{
+    auto *module = m_window->findChild<PhoneModule *>();
+    QVERIFY(module);
+    const auto shown = [&](const QString &text) {
+        for (QPushButton *b : module->findChildren<QPushButton *>())
+            if (b->text() == text && b->isVisible())
+                return b;
+        return static_cast<QPushButton *>(nullptr);
+    };
+    QVERIFY(!shown("CONTINUE") && shown("TOGGLE") && shown("CYCLE"));
+    LoopStep person = step("wait_captcha");
+    person.seconds = 30;
+    QString error;
+    QVERIFY2(m_runner->start("FAKE1", loopOf({step("open", "https://site.test/captcha"), person, step("swipe")}), &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(shown("CONTINUE"), 10000);
+    QVERIFY(!shown("TOGGLE") && !shown("CYCLE") && shown("STOP"));
+    QTest::qWait(50);  // for the layout
+    QVERIFY(shown("CONTINUE")->width() >= shown("CONTINUE")->sizeHint().width());
+    bool fits = false;
+    for (QLabel *l : module->findChildren<QLabel *>())
+        fits |= l->text().startsWith("CAPTCHA: ") && l->text().endsWith(" left") && l->heightForWidth(l->width()) <= l->height();
+    QVERIFY(fits);
+    shown("CONTINUE")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!m_runner->isRunning("FAKE1"), 10000);
+    QVERIFY(m_runner->status("FAKE1").value("ok").toBool());
+    QTRY_VERIFY(!shown("CONTINUE") && shown("TOGGLE") && shown("CYCLE") && shown("LOOP"));
+    FakePhones::clear();
 }
 
 void WindowTest::newSteps()
