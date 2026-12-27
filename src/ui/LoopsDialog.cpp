@@ -2,6 +2,7 @@
 
 #include "../DeviceManager.h"
 #include "../LoopRunner.h"
+#include "PhoneChooser.h"
 #include "ScreenPicker.h"
 #include "SoundPicker.h"
 #include "StepDelegate.h"
@@ -238,7 +239,7 @@ QWidget *LoopsDialog::buildSteps()
     auto *menu = new QMenu(add);
     menu->addAction("Tap something on the screen…", this, [this] {
         if (phone().isEmpty() || !m_pick->isEnabled())
-            return message(phone().isEmpty() ? "Connect a phone first." : "A loop is running on this phone.", false);
+            return message(phone().isEmpty() ? "Connect a phone first." : "A loop is running on every phone.", false);
         addStep("tap");
         if (!pickFromScreen())
             goBack(&m_undo, &m_redo);
@@ -1198,7 +1199,7 @@ void LoopsDialog::fillVariableMenu()
 // -------------------------------------------------------- pick from screen
 void LoopsDialog::pick()
 {
-    if (m_picking || phone().isEmpty())
+    if (phoneToPick().isEmpty())
         return message("Connect a phone first.", false);
     const int row = m_steps->currentRow();
     if (row < 0)
@@ -1207,17 +1208,18 @@ void LoopsDialog::pick()
         pickFromScreen();
         return;
     }
-    m_picking = true;
-    updateRun();
-    message("Reading the tabs…", true);
-    m_manager->touchAsync(phone(), "tabs", {}, this, [this](const QJsonObject &r) {
-        m_picking = false;
-        updateRun();
-        if (!r.value("ok").toBool())
-            return message(r.value("error").toString(), false);
-        message({}, true);
-        chooseTab(r.value("tabs").toArray());
-    });
+    chooseTab();
+}
+
+// The chosen phone, or another one if a loop is running on it. Empty = there is none.
+QString LoopsDialog::phoneToPick() const
+{
+    if (!phone().isEmpty() && !m_runner->isRunning(phone()))
+        return phone();
+    for (int i = 0; i < m_phone->count(); ++i)
+        if (!m_runner->isRunning(m_phone->itemData(i).toString()))
+            return m_phone->itemData(i).toString();
+    return {};
 }
 
 // Returns false if nothing was chosen.
@@ -1228,9 +1230,10 @@ bool LoopsDialog::pickFromScreen()
         return false;
     const LoopStep step = m_loop.steps[row];
     const auto want = step.type == "tap" ? ScreenPicker::Element : step.type == "tap_at" ? ScreenPicker::Point : step.type == "tap_area" ? ScreenPicker::Area : step.isById() ? ScreenPicker::Id : ScreenPicker::Text;
-    ScreenPicker dlg(m_manager, phone(), want, this);
+    ScreenPicker dlg(m_manager, phoneToPick(), want, this);
     if (dlg.exec() != QDialog::Accepted || m_steps->currentRow() != row)
         return false;
+    selectPhone(dlg.serial());  // to test the step there
     const QPoint p = dlg.point();
     if (!dlg.id().isEmpty()) {
         LoopStep &s = m_loop.steps[row];
@@ -1276,24 +1279,48 @@ bool LoopsDialog::pickFromScreen()
     return true;
 }
 
-void LoopsDialog::chooseTab(const QJsonArray &tabs)
+void LoopsDialog::chooseTab()
 {
     const int row = m_steps->currentRow();
     if (row < 0 || !m_loop.steps[row].isTab())
         return;
     QDialog dlg(this);
     dlg.setWindowTitle("Pick from open tabs");
-    dlg.resize(560, 420);
+    dlg.resize(560, 460);
     auto *lay = new QVBoxLayout(&dlg);
+    auto *phones = new PhoneChooser(m_manager, phoneToPick());
+    lay->addWidget(phones);
     auto *list = new QListWidget;
     list->setObjectName("elements");
-    for (const auto &v : tabs) {
-        const QJsonObject t = v.toObject();
-        auto *item = new QListWidgetItem(QString("%1  %2\n%3").arg(t.value("number").toInt()).arg(t.value("title").toString(),
-                                                                   t.value("url").toString().left(200)), list);
-        item->setData(Qt::UserRole, t);
-    }
     lay->addWidget(list);
+    auto *status = new QLabel;
+    status->setWordWrap(true);
+    status->setTextFormat(Qt::PlainText);
+    lay->addWidget(status);
+    QJsonArray tabs;
+    int reading = 0;  // to ignore the answer of the phone that was chosen before
+    const auto read = [&](const QString &serial) {
+        const int now = ++reading;
+        tabs = {};
+        list->clear();
+        if (serial.isEmpty())
+            return status->setText("This phone is no longer connected. Connect it again, or choose another one.");
+        status->setText("Reading the tabs…");
+        m_manager->touchAsync(serial, "tabs", {}, &dlg, [&, now](const QJsonObject &r) {
+            if (now != reading)
+                return;
+            status->setText(r.value("ok").toBool() ? QString() : r.value("error").toString());
+            tabs = r.value("tabs").toArray();
+            for (const auto &v : std::as_const(tabs)) {
+                const QJsonObject t = v.toObject();
+                auto *item = new QListWidgetItem(QString("%1  %2\n%3").arg(t.value("number").toInt()).arg(t.value("title").toString(),
+                                                                           t.value("url").toString().left(200)), list);
+                item->setData(Qt::UserRole, t);
+            }
+        });
+    };
+    connect(phones, &PhoneChooser::chosen, &dlg, read);
+    read(phones->serial());
     auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -1301,13 +1328,14 @@ void LoopsDialog::chooseTab(const QJsonArray &tabs)
     lay->addWidget(bb);
     if (dlg.exec() != QDialog::Accepted || !list->currentItem())
         return;
+    selectPhone(phones->serial());  // to test the step there
     const QJsonObject chosen = list->currentItem()->data(Qt::UserRole).toJsonObject();
     if (m_loop.steps[row].isTabNumber())
         return m_index->setValue(chosen.value("number").toInt());
     // Without braces, as those stand for variables. Which of the tabs with this text it is:
     const QString text = chosen.value("url").toString().section(QRegularExpression("[{}]"), 0, 0);
     int index = 0;
-    for (const auto &v : tabs) {
+    for (const auto &v : std::as_const(tabs)) {
         const QJsonObject t = v.toObject();
         if (t.value("url").toString().contains(text, Qt::CaseInsensitive)
             || t.value("title").toString().contains(text, Qt::CaseInsensitive))
@@ -1353,7 +1381,7 @@ void LoopsDialog::setDevices(const DeviceList &devices)
         m_phone->clear();
         for (const Device &d : devices)
             if (d.online())
-                m_phone->addItem(d.title(), d.serial);
+                m_phone->addItem(PhoneChooser::nameOf(d, devices), d.serial);
         m_phone->setCurrentIndex(qMax(0, m_phone->findData(before)));
     }
     updateRun();
@@ -1454,7 +1482,7 @@ void LoopsDialog::updateRun()
     const bool failed = s.value("error").isString(), stopped = s.value("stopped").toBool();
     m_start->setEnabled(!serial.isEmpty() && !running && !m_loop.steps.isEmpty());
     m_test->setEnabled(!serial.isEmpty() && !running);
-    m_pick->setEnabled(!serial.isEmpty() && !running && !m_picking);
+    m_pick->setEnabled(!phoneToPick().isEmpty());
     m_stop->setEnabled(running);
     const bool waiting = running && s.value("captcha").toBool();
     m_continue->setVisible(waiting);

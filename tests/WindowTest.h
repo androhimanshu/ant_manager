@@ -44,6 +44,8 @@ private slots:
     void undoSettings();
     void pickElement();
     void pickId();
+    void pickOtherPhone();
+    void pickTab();
     void ifId();
     void pickArea();
     void pickPoint();

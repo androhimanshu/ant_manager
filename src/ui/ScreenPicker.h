@@ -7,6 +7,7 @@
 #include <QWidget>
 
 class DeviceManager;
+class PhoneChooser;
 class QLabel;
 class QListWidget;
 class QPushButton;
@@ -66,6 +67,7 @@ public:
     };
     ScreenPicker(DeviceManager *manager, const QString &serial, Want want, QWidget *parent = nullptr);
 
+    QString serial() const { return m_serial; }     // the phone that it was chosen on
     QString text() const { return m_text; }        // empty = tap the point instead
     QPoint point() const { return m_point; }
     QRect area() const { return m_area; }           // valid = tap anywhere in it
@@ -75,6 +77,7 @@ public:
     bool isElement() const { return m_isElement; }  // point() is the middle of an element with this text
 
 private:
+    void setPhone(const QString &serial);
     void read();
     void showElements(const QJsonArray &elements);
     void choose(const QString &text, QPoint point, bool isElement);
@@ -93,6 +96,7 @@ private:
     QString m_kind, m_id, m_label;
     bool m_isElement = false;
     int m_asked = 0;  // to ignore answers about an earlier click
+    int m_reading = 0;  // or about the phone that was chosen before
     QJsonArray m_visible;
     PhoneScreen *m_screen;
     QListWidget *m_list;

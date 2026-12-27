@@ -2,6 +2,7 @@
 
 #include "Fixture.h"
 #include "ui/LoopsDialog.h"
+#include "ui/PhoneChooser.h"
 #include "ui/PhoneModule.h"
 #include "RunHistory.h"
 #include "ui/RunHistoryDialog.h"
@@ -469,6 +470,72 @@ void WindowTest::pickId()
     QCOMPARE(m_steps->item(0)->text(), QString("Tap the link without a text with ID 5e5e5e5e"));
     button("UNDO")->click();
     QVERIFY(m_steps->item(0)->text().endsWith("1f0c9a3e"));
+}
+
+// With several phones, the picker says which one it shows, and can change to another.
+void WindowTest::pickOtherPhone()
+{
+    QTRY_VERIFY(m_manager->get("FAKE2") && m_manager->get("FAKE2")->online());
+    m_dialog->selectPhone("FAKE1");
+    add("Tap text");
+    FakePhones::clear();
+    inPicker([](ScreenPicker *p, PhoneScreen *s) {
+        QCOMPARE(p->serial(), QString("FAKE1"));
+        auto *phones = p->findChild<PhoneChooser *>()->findChild<QComboBox *>();
+        QVERIFY(phones->isVisible() && phones->count() >= 2);
+        auto *list = p->findChild<QListWidget *>();
+        phones->setCurrentIndex(phones->findData("FAKE2"));
+        QCOMPARE(list->count(), 0);  // nothing of the other phone is left to choose
+        QVERIFY(!okButton(p)->isEnabled());
+        QTRY_VERIFY(list->count() > 0);
+        QCOMPARE(p->serial(), QString("FAKE2"));
+        clickPhone(s, {200, 880});
+        QCOMPARE(p->text(), QString("Check transaction"));
+        okButton(p)->click();
+    });
+    button("PICK FROM SCREEN")->click();
+    QCOMPARE(m_steps->item(0)->text(), QString("Tap \"Check transaction\""));
+    // The step is tested on the phone that it was picked on.
+    FakePhones::clear();
+    button("TEST THIS STEP")->click();
+    QTRY_VERIFY(!FakePhones::calls("FAKE2").filter("tap ").isEmpty());
+    QVERIFY(FakePhones::calls("FAKE1").filter("tap ").isEmpty());
+    QTRY_VERIFY(!m_runner->isRunning("FAKE2"));
+    // A phone that is busy with a loop isn't the one that it starts with.
+    QString error;
+    LoopStep wait = step("wait");
+    wait.seconds = 20;
+    QVERIFY(m_runner->start("FAKE2", loopOf({wait}), &error));
+    QTRY_VERIFY(m_runner->isRunning("FAKE2"));
+    inPicker([](ScreenPicker *p, PhoneScreen *) {
+        QVERIFY(p->serial() != "FAKE2" && !p->serial().isEmpty());
+        p->reject();
+    });
+    button("PICK FROM SCREEN")->click();
+    m_runner->stop("FAKE2");
+    QTRY_VERIFY(!m_runner->isRunning("FAKE2"));
+    m_dialog->selectPhone("FAKE1");
+}
+
+void WindowTest::pickTab()
+{
+    m_dialog->selectPhone("FAKE1");
+    add("Switch to a tab");
+    QTimer::singleShot(0, this, [] {
+        QWidget *dlg = nullptr;
+        QTRY_VERIFY(dlg = QApplication::activeModalWidget());
+        auto *list = dlg->findChild<QListWidget *>();
+        QTRY_VERIFY(list->count() > 1);
+        auto *phones = dlg->findChild<PhoneChooser *>()->findChild<QComboBox *>();
+        phones->setCurrentIndex(phones->findData("FAKE2"));
+        QCOMPARE(list->count(), 0);
+        QTRY_VERIFY(list->count() > 1);
+        list->setCurrentRow(1);
+        static_cast<QDialog *>(dlg)->accept();
+    });
+    button("PICK FROM OPEN TABS")->click();
+    QVERIFY2(m_steps->item(0)->text().contains("a.com/x?q=1"), qPrintable(m_steps->item(0)->text()));
+    m_dialog->selectPhone("FAKE1");
 }
 
 void WindowTest::ifId()

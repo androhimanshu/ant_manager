@@ -80,7 +80,8 @@ private:
     void fillVariableMenu();
     void pick();
     bool pickFromScreen();
-    void chooseTab(const QJsonArray &tabs);
+    void chooseTab();
+    QString phoneToPick() const;
     void findIndex(const QString &text, int x, int y, int index);
     void run(const Loop &loop, const Variables::Map &variables = {}, bool test = false);
     void updateRun();
@@ -101,7 +102,6 @@ private:
     QString m_savedName;     // the loop's file, or empty if it is new
     bool m_dirty = false;
     bool m_loading = false;  // the widgets are being filled in, not edited
-    bool m_picking = false;
     int m_testRow = -1;      // the step that is or was tested, on m_testSerial
     QString m_testSerial;
     int m_followed = -1;     // the running row that was last scrolled to

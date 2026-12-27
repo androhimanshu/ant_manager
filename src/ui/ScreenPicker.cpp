@@ -1,6 +1,7 @@
 #include "ScreenPicker.h"
 
 #include "../DeviceManager.h"
+#include "PhoneChooser.h"
 #include "Theme.h"
 
 #include <QDialogButtonBox>
@@ -206,6 +207,9 @@ ScreenPicker::ScreenPicker(DeviceManager *manager, const QString &serial, Want w
     auto *lay = new QVBoxLayout(this);
     lay->setContentsMargins(16, 16, 16, 16);
     lay->setSpacing(12);
+    auto *phone = new PhoneChooser(m_manager, m_serial);
+    connect(phone, &PhoneChooser::chosen, this, &ScreenPicker::setPhone);
+    lay->addWidget(phone);
     auto *middle = new QHBoxLayout;
     middle->setSpacing(16);
     m_screen = new PhoneScreen;
@@ -268,6 +272,14 @@ void ScreenPicker::say(const QString &text, bool problem)
     m_status->setText(text);
 }
 
+void ScreenPicker::setPhone(const QString &serial)
+{
+    m_serial = serial;
+    m_screen->setPicture({});
+    showElements({});
+    read();
+}
+
 void ScreenPicker::read()
 {
     m_again->setEnabled(false);
@@ -276,11 +288,17 @@ void ScreenPicker::read()
     m_point = {};
     m_area = {};
     m_id.clear();
-    const int asked = ++m_asked;
+    const int asked = ++m_asked, reading = ++m_reading;
+    if (m_serial.isEmpty())
+        return say("This phone is no longer connected. Connect it again, or choose another one.", true);
     say("Reading the screen…");
     // The picture last, as it is quick: what is marked on it is as new as possible.
-    m_manager->touchAsync(m_serial, "list", {{"all", "1"}}, this, [this, asked](const QJsonObject &r) {
-        m_manager->screenshotAsync(m_serial, this, [this, r, asked](const QByteArray &png, const QString &error) {
+    m_manager->touchAsync(m_serial, "list", {{"all", "1"}}, this, [this, asked, reading](const QJsonObject &r) {
+        if (reading != m_reading)
+            return;
+        m_manager->screenshotAsync(m_serial, this, [this, r, asked, reading](const QByteArray &png, const QString &error) {
+            if (reading != m_reading)
+                return;
             m_again->setEnabled(true);
             QPixmap picture;
             picture.loadFromData(png);

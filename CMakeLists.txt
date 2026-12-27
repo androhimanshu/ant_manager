@@ -30,6 +30,7 @@ add_executable(ant-manager
   src/ui/Theme.h src/ui/Theme.cpp
   src/ui/Widgets.h src/ui/Widgets.cpp
   src/ui/PhoneModule.h src/ui/PhoneModule.cpp
+  src/ui/PhoneChooser.h src/ui/PhoneChooser.cpp
   src/ui/NetworkView.h src/ui/NetworkView.cpp
   src/ui/SettingsDialog.h src/ui/SettingsDialog.cpp
   src/ui/TouchDialog.h src/ui/TouchDialog.cpp

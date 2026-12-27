@@ -223,7 +223,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Wait for text | Waits until a text is on the page, on or off screen |
 | Run a command | Runs a command on this computer. See [below](#commands). |
 | Play a sound | Plays a [sound](#sounds) on this computer, one or more times, and waits until it ends or a [more important sound](#sounds) replaces it. It plays even when **Beep** is off. |
-| Switch to a tab | Shows another open tab, found by a part of its address or title, or by its number in the tab overview. **PICK FROM OPEN TABS** lists them. |
+| Switch to a tab | Shows another open tab, found by a part of its address or title, or by its number in the tab overview. **PICK FROM OPEN TABS** lists those of the phone that you choose there. |
 | Close a tab | Closes an open tab, found like the one to switch to. See below. |
 | Set a variable | Keeps a value for other steps. See [Variables](#variables). |
 | Store IP | Adds the phone's public IP to the [IP history](#ip-history) |
@@ -250,7 +250,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 - A run uses the loops as they were saved when it started.
 - When you rename a loop, the loops that run it are updated.
 
-**PICK FROM SCREEN** shows a picture of the phone's screen. Click what the step should use; the list next to it also has what is off screen. For a tap, what can be tapped has a frame, and the right **Match** is filled in. Something without a text, such as an icon, becomes **Tap an element by ID**. For the steps that need a text, you can click any text on the page. **READ AGAIN** takes a new picture after you changed something on the phone. **ADD STEP → Tap something on the screen…** adds a tap this way.
+**PICK FROM SCREEN** shows a picture of the phone's screen. With several phones connected, choose which one in **Phone** at the top. That phone is then also the one for **TEST THIS STEP** and **START**. Click what the step should use; the list next to it also has what is off screen. For a tap, what can be tapped has a frame, and the right **Match** is filled in. Something without a text, such as an icon, becomes **Tap an element by ID**. For the steps that need a text, you can click any text on the page. **READ AGAIN** takes a new picture after you changed something on the phone. **ADD STEP → Tap something on the screen…** adds a tap this way.
 
 **Tap an element by ID** is for things without a text, and for one of many with the same text, such as one of ten "Add to cart" buttons. Chromium gives each element an ID like `1f0c9a3e`, which **PICK FROM SCREEN** fills in, also for elements that are off screen.
 
