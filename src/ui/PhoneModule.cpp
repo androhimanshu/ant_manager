@@ -64,7 +64,7 @@ PhoneModule::PhoneModule(const QString &serial, QWidget *parent) : PanelModule(p
     connect(m_loop, &QPushButton::clicked, this, [this] {
         m_looping ? emit loopStopRequested(m_serial) : emit loopRequested(m_serial, m_loop->mapToGlobal(QPoint(0, m_loop->height())));
     });
-    m_continue = new QPushButton("CONTINUE");
+    m_continue = new GlowButton("CONTINUE");
     m_continue->setToolTip("You have completed the CAPTCHA on the phone. The loop usually notices by itself.");
     m_continue->setVisible(false);
     connect(m_continue, &QPushButton::clicked, this, [this] { emit personDone(m_serial); });

@@ -496,7 +496,8 @@ QWidget *LoopsDialog::buildRunBar()
     m_stop = button("STOP", "Stop after the current step");
     m_stop->setObjectName("stop");
     connect(m_stop, &QPushButton::clicked, this, [this] { m_runner->stop(phone()); });
-    m_continue = button("CONTINUE", "You have completed the CAPTCHA on the phone. The loop usually notices by itself.");
+    m_continue = new GlowButton("CONTINUE");
+    m_continue->setToolTip("You have completed the CAPTCHA on the phone. The loop usually notices by itself.");
     m_continue->setVisible(false);
     connect(m_continue, &QPushButton::clicked, this, [this] { m_runner->personIsDone(phone()); });
     row->addWidget(m_continue);

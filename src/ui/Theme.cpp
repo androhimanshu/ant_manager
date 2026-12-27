@@ -53,6 +53,8 @@ QPushButton#menu { padding-right: 26px; }
 QPushButton#menu::menu-indicator { image: url(:/images/down.png); width: 10px; height: 6px;
     subcontrol-origin: padding; subcontrol-position: center right; right: 10px; }
 QPushButton#small { padding: 5px 2px; font-size: 10px; }
+QPushButton[glow="true"] { background: @amber; color: #1F1300; border-color: @amber; }
+QPushButton[glow="true"]:hover { background: #FFBE5C; }
 QPushButton#quiet { background: transparent; border: 1px solid @panelLo; color: @legendDim; }
 QPushButton#quiet:hover { color: @legend; border-color: @legendDim; }
 QPushButton#quiet:focus { border: 2px solid @cyan; }

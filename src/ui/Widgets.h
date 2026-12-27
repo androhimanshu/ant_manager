@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QPushButton>
 #include <QAbstractButton>
 #include <QFrame>
 
@@ -48,4 +49,23 @@ protected:
 
 private:
     QString m_color;
+};
+
+class QGraphicsDropShadowEffect;
+class QVariantAnimation;
+
+// An amber button with a glow that swells and fades, for when a person is needed.
+class GlowButton : public QPushButton
+{
+    Q_OBJECT
+public:
+    explicit GlowButton(const QString &text, QWidget *parent = nullptr);
+
+protected:
+    void showEvent(QShowEvent *) override;
+    void hideEvent(QHideEvent *) override;
+
+private:
+    QGraphicsDropShadowEffect *m_glow;
+    QVariantAnimation *m_pulse;  // runs only while the button is shown
 };

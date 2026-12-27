@@ -2,9 +2,11 @@
 
 #include "Theme.h"
 
+#include <QGraphicsDropShadowEffect>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QVariantAnimation>
 
 using namespace Theme;
 
@@ -130,4 +132,36 @@ void Readout::paintEvent(QPaintEvent *)
     p.setFont(legendFont(15, false, 0.5));
     p.setPen(QColor(m_color));
     p.drawText(r, Qt::AlignCenter, text());
+}
+
+// ------------------------------------------------------------ GlowButton
+GlowButton::GlowButton(const QString &text, QWidget *parent)
+    : QPushButton(text, parent), m_glow(new QGraphicsDropShadowEffect(this)), m_pulse(new QVariantAnimation(this))
+{
+    setProperty("glow", true);  // for the style sheet
+    setAutoDefault(false);  // or Enter in a field of the dialog could press it
+    setCursor(Qt::PointingHandCursor);
+    m_glow->setOffset(0, 0);
+    m_glow->setColor(QColor(Amber));
+    m_glow->setBlurRadius(6);
+    setGraphicsEffect(m_glow);
+    m_pulse->setDuration(1400);
+    m_pulse->setStartValue(6.0);
+    m_pulse->setKeyValueAt(0.5, 26.0);
+    m_pulse->setEndValue(6.0);
+    m_pulse->setEasingCurve(QEasingCurve::InOutSine);
+    m_pulse->setLoopCount(-1);
+    connect(m_pulse, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) { m_glow->setBlurRadius(v.toReal()); });
+}
+
+void GlowButton::showEvent(QShowEvent *e)
+{
+    QPushButton::showEvent(e);
+    m_pulse->start();
+}
+
+void GlowButton::hideEvent(QHideEvent *e)
+{
+    m_pulse->stop();
+    QPushButton::hideEvent(e);
 }
