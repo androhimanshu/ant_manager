@@ -363,7 +363,7 @@ curl -H 'X-API-Key: YOUR_KEY' -X POST http://localhost:8765/api/devices/SERIAL/l
     "running": true, "loop": "My loop",
     "round": 2, "rounds": 5, "step": 4, "steps": 5,
     "doing": "Tap \"Check transaction\"", "skipped": 0, "condition": null,
-    "results": ["done", "done", "done", "", ""], "pausing": false,
+    "results": ["done", "done", "done", "", ""], "pausing": false, "captcha": false,
     "ok": null, "error": null,
     "started": "2026-12-24T17:38:36", "ended": null,
     "step_started": "2026-12-24T17:39:10.214"
@@ -373,7 +373,7 @@ curl -H 'X-API-Key: YOUR_KEY' -X POST http://localhost:8765/api/devices/SERIAL/l
 
 When it has ended, `running` is false, `stopped` tells whether it was stopped on request, `ok` is true if every round was completed, and `error` holds the round, the step and the reason if it failed. `condition` is the answer of the last If, or `null` if there was none.
 
-`results` has one entry per step, for the current round: `done`, `yes` or `no` for an If, `skipped`, `failed`, `stopped`, or empty if it didn't run. `pausing` is true between two rounds. While a step runs another loop, everything is still about the first loop, only `doing` says what the other one is doing: `"Login", round 1 of 2, step 3 of 5: Swipe up`.
+`results` has one entry per step, for the current round: `done`, `yes` or `no` for an If, `skipped`, `failed`, `stopped`, or empty if it didn't run. `pausing` is true between two rounds. `captcha` is true while the loop waits for a person to complete a CAPTCHA on the phone. While a step runs another loop, everything is still about the first loop, only `doing` says what the other one is doing: `"Login", round 1 of 2, step 3 of 5: Swipe up`.
 
 | Status | Meaning |
 |---|---|

@@ -46,6 +46,12 @@ private slots:
     void readWaits();
     void popups();
     void popupsOfAnotherLoop();
+    void captcha_data();
+    void captcha();
+    void captchaNobodyComes();
+    void captchaContinue();
+    void captchaStopped();
+    void ifCaptcha();
     void tapArea();
     void tapElement();
     void tapById();

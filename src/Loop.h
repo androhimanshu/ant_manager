@@ -12,10 +12,10 @@
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
     // open, tap, tap_at, tap_area, tap_element, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop,
-    // wait_battery, stop, if, else, end_if
+    // wait_battery, wait_captcha, stop, if, else, end_if
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, element, not_element, front, failed, round, time, command,
-    // variable, battery
+    // variable, battery, captcha
     static const QStringList kChecks;
     // text, add, list, command, page: where set gets the value from
     static const QStringList kSources;
@@ -51,7 +51,7 @@ struct LoopStep {
     // Whether the time is in text such as "09:00-17:30" or "22:00-06:00".
     static bool isTime(const QTime &time, const QString &text, bool *valid = nullptr);
     // What an if has: some checks have no text, or an answer without waiting.
-    bool checkHasText() const { return check != "front" && check != "failed" && !check.endsWith("element"); }
+    bool checkHasText() const { return check != "front" && check != "failed" && check != "captcha" && !check.endsWith("element"); }
     bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable" && check != "battery"; }
     // set: reads its value from the page. The text is what is in front of it there.
     bool isRead() const { return type == "set" && from == "page"; }
@@ -98,6 +98,10 @@ struct Loop {
     QList<LoopStep> steps;
     // Names of buttons, such as "No thanks", that are tapped whenever they show up.
     QStringList popups;
+    // How long to wait for a person when a CAPTCHA appears, in seconds. After that, the loop stops.
+    // 0 = don't look for them. The loop that was started decides for those that it runs.
+    int captchaWait = kCaptchaWait;
+    static constexpr int kCaptchaWait = 300, kMaxCaptchaWait = 3600;
     static constexpr int kMaxPopups = 10, kMaxPopupText = 80;  // Chromium cuts longer names
 
     // How the steps are nested by if, else and end_if.

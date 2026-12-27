@@ -228,6 +228,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Set a variable | Keeps a value for other steps. See [Variables](#variables). |
 | Store IP | Adds the phone's public IP to the [IP history](#ip-history) |
 | Wait for the battery | Waits until the phone's battery has reached a level, for up to 6 hours |
+| Wait for a person at a CAPTCHA | If a CAPTCHA is on the screen, waits until you have completed it on the phone, for 5 minutes by default. Else it goes on at once. |
 | Stop the loop | Ends the run here, also that of a loop that runs this one. Use it in an If. |
 | Rerun the loop | Starts the loop again from the first step. See below. |
 | Run another loop | Runs another saved loop and waits until it has finished. See below. |
@@ -268,6 +269,16 @@ It needs a Chromium build with element IDs. With an older one, **PICK FROM SCREE
 The step doesn't scroll. For things with a text, **Tap text** is better: it finds them anywhere on the page, and taps a random point in them too.
 
 **Close pop-ups** has the buttons of pop-ups that can get in the way, such as `No thanks; Close offer`. Before each step that taps, types, swipes or looks for a text, the loop taps those that are on the screen. If a step fails and a pop-up turns out to be there, it closes it and tries the step again. The text must be the whole text of the button, so `Close` doesn't tap `Close account`; capitals don't matter. Loops that this one runs do the same. Each text takes a moment to look for, so list only what you need.
+
+**Wait at a CAPTCHA** makes the loop wait for you when a CAPTCHA appears, for 5 minutes unless you choose another time. Ant Manager never taps or solves one itself.
+
+- Before each step that taps, types, swipes or looks for something on the page, the loop checks whether one is on the screen. It checks again if such a step, or **Wait for a page**, fails.
+- While it waits, it does nothing on the phone and keeps the screen on. The dashboard and the LOOPS window show the time left, and a [sound](#sounds) plays at once and then every minute.
+- Complete the CAPTCHA on the phone. The loop notices when it is gone or ticked, and goes on with the same step. If it doesn't notice, press **CONTINUE** in the LOOPS window, with that phone chosen.
+- If nobody completes it in time, the loop stops as failed, whatever **If it fails** says. A loop that runs this one stops too.
+- The setting of the loop you start also counts for the loops that it runs. **Off** (0) turns it off.
+
+It knows the usual boxes of reCAPTCHA, hCaptcha and Cloudflare by their English names, and Cloudflare's page "Just a moment...". It doesn't notice those in other languages, or other kinds, such as letters in a picture.
 
 **Switch to a tab** finds only tabs that are open: the incognito ones if you are in incognito, else the others. Prefer the address, as numbers change when tabs are opened or closed. A tab that wasn't used for a while loads again, so add a **Wait for** step. The next **Open an address** goes back to the loop's own tab first. This step needs a Chromium build with the `TAB` command.
 
@@ -314,6 +325,7 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | The time is | This computer's clock is in the range, such as `09:00-17:30` or `22:00-06:00`. The end isn't included. |
 | A command succeeds | A [command](#commands) ends with exit code 0 |
 | The battery is below | The phone's battery has less than this percentage. If the level is unknown, the answer is no. |
+| A CAPTCHA appears | One that Ant Manager [recognizes](#loops) is on the screen and not completed yet |
 | A variable | A [variable](#variables) compares to a value in the way you choose, such as **is at least** `5` |
 
 **ADD STEP → If an element ID appears** sets up the If for reacting to one certain element, also one without a text. For example, to close a banner only when it is there:
@@ -326,6 +338,19 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 ```
 
 To pick the element, it has to be on the phone's page at that moment. **Wait up to** is how long the If waits for it to appear. This needs a Chromium build with element IDs; with an older one, neither condition is ever true.
+
+**ADD STEP → If a CAPTCHA appears** adds an If with the step that waits for you:
+
+```text
+3.  If a CAPTCHA appears
+4.        Wait for a person at a CAPTCHA
+5.  Else
+6.  End if
+```
+
+Add your own steps before or after the wait, such as **Play a sound** or **Run a command**. If nobody completes the CAPTCHA in time, the loop stops, unless you set the wait to be skipped.
+
+You only need this for steps of your own: [**Wait at a CAPTCHA**](#loops) already makes every loop wait. That setting still counts for the other steps, so if you skip the wait here, turn it **Off**, or the next tap waits again.
 
 To need two conditions at once, put an If inside another If.
 
@@ -490,20 +515,22 @@ Choose the sounds in **SETTINGS**. **PLAY** lets you hear each one before you sa
 | Airplane mode failed | Alert: quick falling tones |
 | Loop finished | Chime: four rising tones |
 | Loop failed | Alarm: about a second of fast high and low tones |
+| CAPTCHA needs a person | Double beep, at once and every minute until it is done |
 | Phone connected | None |
 | Phone disconnected | None |
 
-The other built-in sounds are Ping, Double beep and Low buzz. **Choose a file…** uses your own sound, such as a WAV, OGG or FLAC file. Keep the file where it is: if it is missing, the standard sound plays instead. Whether MP3 works depends on your player, and `aplay` plays only WAV and ignores the volume.
+The other built-in sounds are Ping and Low buzz. **Choose a file…** uses your own sound, such as a WAV, OGG or FLAC file. Keep the file where it is: if it is missing, the standard sound plays instead. Whether MP3 works depends on your player, and `aplay` plays only WAV and ignores the volume.
 
 Only one sound plays at a time. If several happen together, the most important one wins:
 
-1. Loop failed
-2. Airplane mode failed
-3. Phone disconnected
-4. Loop finished
-5. A **Play a sound** step
-6. Airplane mode changed
-7. Phone connected
+1. CAPTCHA needs a person
+2. Loop failed
+3. Airplane mode failed
+4. Phone disconnected
+5. Loop finished
+6. A **Play a sound** step
+7. Airplane mode changed
+8. Phone connected
 
 It cuts off a less important sound that is already playing. Sounds that are less or equally important are skipped, not played later. A sound for an event is cut off after a minute, so that a long file doesn't hold back the others.
 

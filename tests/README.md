@@ -12,7 +12,7 @@ This builds the tests into `build/tests` and runs them, in about three minutes o
 |---|---|
 | `variables` | Comparing values, variables in texts, storing and checking steps, and importing and exporting loops |
 | `manager` | Airplane mode, the IP history and the HTTP API |
-| `loops` | Running loops: opening pages, If and Else, failing steps, comparing variables, tapping areas and by ID, waiting for an ID, keeping the screen on, reading from the page, pop-ups, the battery, the run history, rerunning, running other loops, switching and closing tabs, sounds, several phones |
+| `loops` | Running loops: opening pages, If and Else, failing steps, comparing variables, tapping areas and by ID, waiting for an ID, keeping the screen on, reading from the page, pop-ups, waiting for a person at a CAPTCHA, the battery, the run history, rerunning, running other loops, switching and closing tabs, sounds, several phones |
 | `window` | The LOOPS window: undoing, picking from the screen, dragging and its animation, duplicating, keys, the shortcuts in ADD STEP, and the marks of a running loop |
 
 To run one suite, or one test of it:
@@ -38,4 +38,4 @@ It compares variables, switches and closes tabs, reruns a loop, runs a loop in a
 
 ## Not tested
 
-The dashboard, the settings and touch control windows, and the file dialogs of IMPORT and EXPORT. Airplane mode and the HTTP API are only tested with simulated phones.
+CAPTCHAs of real websites: the simulated phone only shows a box with the same name. The dashboard, the settings and touch control windows, and the file dialogs of IMPORT and EXPORT. Airplane mode and the HTTP API are only tested with simulated phones.

@@ -12,7 +12,7 @@ folder = os.environ["ANT_FAKE_DIR"]
 
 
 def follow(connection, serial):
-    last = None
+    last, sent = None, 0
     try:
         while True:
             try:
@@ -20,9 +20,10 @@ def follow(connection, serial):
                     state = f.read()
             except FileNotFoundError:
                 state = ""
-            if state and state != last:
+            # Again after a while, as Chromium does. The app reconnects if it hears nothing.
+            if state and (state != last or time.monotonic() - sent > 8):
                 connection.sendall(state.encode() + b"\n")
-                last = state
+                last, sent = state, time.monotonic()
             time.sleep(0.02)
     except OSError:
         connection.close()

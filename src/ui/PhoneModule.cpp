@@ -160,7 +160,7 @@ void PhoneModule::updateFrom(const Device &d)
 
     if (d.online() && d.loop.running) {
         note = d.loop.text;
-        noteColor = Legend;
+        noteColor = d.loop.failed ? Amber : Legend;
     } else if (d.busy) {
         note = d.busyText;
         noteColor = Legend;

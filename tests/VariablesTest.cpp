@@ -73,7 +73,7 @@ void VariablesTest::stepsAreStored()
     ifId.type = "if";
     ifId.check = "not_element";
     for (const LoopStep &s : {ifId, byId, area, step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, close, closeNumber, ifVariable("a", "is", "{b}"), ifVariable("a", "not", ""),
-                              step("wait_battery", "50"), step("stop"), set("a", "Total:", "page")}) {
+                              step("wait_battery", "50"), step("wait_captcha"), step("stop"), set("a", "Total:", "page")}) {
         const LoopStep back = LoopStep::fromJson(s.toJson());
         QCOMPARE(back.toJson(), s.toJson());
         QCOMPARE(back.describe(true), s.describe(true));

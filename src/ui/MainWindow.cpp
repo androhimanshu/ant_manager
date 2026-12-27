@@ -90,6 +90,7 @@ MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *ru
     connect(m_manager, &DeviceManager::batchFinished, this, &MainWindow::onBatch);
     connect(m_manager, &DeviceManager::touchFinished, this, &MainWindow::onTouch);
     connect(m_runner, &LoopRunner::finished, this, [this](const QString &, bool ok) { beep(ok ? Sound::LoopOk : Sound::LoopFailed); });
+    connect(m_runner, &LoopRunner::personNeeded, this, [this] { beep(Sound::PersonNeeded); });
     connect(m_server, &ApiServer::requestHandled, this,
             [this](const QString &client, const QString &method, const QString &path, int code) {
                 ++m_requests;

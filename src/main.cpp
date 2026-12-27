@@ -58,6 +58,10 @@ static int runHeadless(QCoreApplication &app, Config cfg)
         if (cfg.sound)
             Sound::play(ok ? Sound::LoopOk : Sound::LoopFailed);
     });
+    QObject::connect(&runner, &LoopRunner::personNeeded, &app, [cfg] {
+        if (cfg.sound)
+            Sound::play(Sound::PersonNeeded);
+    });
     QObject::connect(&server, &ApiServer::requestHandled, &app,
                      [](const QString &c, const QString &m, const QString &p, int code) {
                          out("api", QString("%1 %2 %3 %4").arg(c, m, p).arg(code));

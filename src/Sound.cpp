@@ -191,6 +191,7 @@ const QList<EventInfo> &events()
         {ActionFailed, "action_failed", "Airplane mode failed", "alert", 6},
         {LoopOk, "loop_ok", "Loop finished", "chime", 4},
         {LoopFailed, "loop_failed", "Loop failed", "alarm", 7},
+        {PersonNeeded, "person_needed", "CAPTCHA needs a person", "double", 8},
         {PhoneFound, "phone_found", "Phone connected", "none", 1},
         {PhoneLost, "phone_lost", "Phone disconnected", "none", 5},
     };

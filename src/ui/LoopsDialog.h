@@ -49,6 +49,7 @@ private:
     void importLoops();
     void exportLoops(const QStringList &names);
     QStringList popups() const;  // in the field
+    int captchaWait() const;     // in the field, in seconds
     bool save();
     bool askToSave();        // false = the user wants to stay
     void setDirty(bool dirty);
@@ -108,7 +109,7 @@ private:
 
     QListWidget *m_names, *m_steps;
     QLineEdit *m_name, *m_text, *m_id, *m_variable, *m_popups;
-    QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_width, *m_height, *m_count;
+    QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_width, *m_height, *m_count, *m_captcha;
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;
     QComboBox *m_type, *m_check, *m_from, *m_compare, *m_tabBy, *m_direction, *m_key, *m_onFail, *m_phone, *m_inner;
@@ -117,5 +118,5 @@ private:
     QLabel *m_message, *m_state, *m_doing, *m_info, *m_empty, *m_values;
     QProgressBar *m_progress;
     QTimer *m_clock;
-    QPushButton *m_save, *m_pick, *m_insert, *m_test, *m_start, *m_stop, *m_up, *m_down, *m_remove, *m_delete, *m_duplicate, *m_undoButton, *m_redoButton, *m_export;
+    QPushButton *m_save, *m_pick, *m_insert, *m_test, *m_start, *m_stop, *m_continue, *m_up, *m_down, *m_remove, *m_delete, *m_duplicate, *m_undoButton, *m_redoButton, *m_export;
 };

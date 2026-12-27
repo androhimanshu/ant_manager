@@ -30,6 +30,8 @@ public:
     void setFailurePictures(bool on) { m_failurePictures = on; }
     // Returns false if nothing is running. The current step is finished first.
     bool stop(const QString &serial);
+    // A person says that they completed the CAPTCHA that the loop on this phone waits for.
+    void personIsDone(const QString &serial);
     bool isRunning(const QString &serial) const;
     // How the loop on this phone is doing, or how the last one went.
     QJsonObject status(const QString &serial) const;
@@ -45,6 +47,7 @@ signals:
     void changed(const QString &serial, const QJsonObject &status);
     void historyChanged();  // a run was added to it
     void finished(const QString &serial, bool ok);
+    void personNeeded(const QString &serial);  // for a CAPTCHA. Again every minute until it is done
 
 private:
     struct Run;
@@ -72,6 +75,14 @@ private:
     Result waitForBattery(Run &run, const LoopStep &step, QString *error);
     // Taps the buttons of Loop::popups that are on the screen. Returns how many.
     int closePopups(Run &run);
+    // Only people complete CAPTCHAs. This looks for one and, if it is there, waits until a
+    // person has done so. error: why it failed, such as nobody did in time.
+    // waited: whether there was one.
+    Result waitForPerson(Run &run, int seconds, QString *error, bool *waited = nullptr);
+    bool needsPerson(Run &run);  // for a CAPTCHA that is on the screen now
+    enum class Captcha { None, Shown, Done, Unknown };
+    // anywhere: also counts one that is scrolled out of view.
+    Captcha findCaptcha(Run &run, bool anywhere);
     Result set(Run &run, const LoopStep &step, QString *error);
     Variables::Map values(const Run &run) const;  // all, with the built-in ones
     Result touch(Run &run, const QString &command, const QHash<QString, QString> &params, QString *error);

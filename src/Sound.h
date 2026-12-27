@@ -15,7 +15,7 @@ struct BuiltIn {
 const QList<BuiltIn> &builtIns();
 
 // What can have a sound. The ids are also used in the settings file.
-enum Event { ActionOk, ActionFailed, LoopOk, LoopFailed, PhoneFound, PhoneLost };
+enum Event { ActionOk, ActionFailed, LoopOk, LoopFailed, PhoneFound, PhoneLost, PersonNeeded };
 struct EventInfo {
     Event event;
     const char *id, *name, *standard;

@@ -15,9 +15,9 @@
 
 const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "key", "wait", "wait_page", "wait_text",
                                       "command", "sound", "set", "store_ip", "tab", "close_tab", "rerun", "loop",
-                                      "wait_battery", "stop", "if", "else", "end_if"};
+                                      "wait_battery", "wait_captcha", "stop", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text", "element", "not_element",
-                                       "front", "failed", "round", "time", "command", "variable", "battery"};
+                                       "front", "failed", "round", "time", "command", "variable", "battery", "captcha"};
 const QStringList LoopStep::kSources = {"text", "add", "list", "command", "page"};
 const QStringList LoopStep::kTabBy = {"text", "number"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
@@ -146,6 +146,8 @@ QString LoopStep::describe(bool showTyped) const
         return "Stop the loop";
     if (type == "wait_battery")
         return "Wait until the battery has " + QString(text).remove('%').trimmed() + "%";
+    if (type == "wait_captcha")
+        return "Wait for a person at a CAPTCHA";
     if (type == "store_ip")
         return "Store the public IP";
     if (type == "wait")
@@ -157,6 +159,8 @@ QString LoopStep::describe(bool showTyped) const
     if (type == "if") {
         if (check == "front")
             return "If Chromium is in front";
+        if (check == "captcha")
+            return "If a CAPTCHA appears";
         if (check == "failed")
             return "If the step before failed";
         if (check == "round")
@@ -473,6 +477,8 @@ QString Loop::stepsProblem() const
             if (c.category() == QChar::Other_Control)
                 return "the button of a pop-up must be a single line";
     }
+    if (captchaWait < 0 || captchaWait > kMaxCaptchaWait)
+        return QString("the wait at a CAPTCHA must be 0 to %1 seconds").arg(kMaxCaptchaWait);
     const QList<Block> nested = blocks();
     for (int i = 0; i < steps.size(); ++i) {
         const QString p = steps[i].problem().isEmpty() ? nested[i].problem : steps[i].problem();
@@ -503,6 +509,8 @@ QJsonObject Loop::toJson() const
     QJsonObject o{{"name", name}, {"rounds", rounds}, {"pause", pause}, {"steps", a}};
     if (!popups.isEmpty())
         o["popups"] = QJsonArray::fromStringList(popups);
+    if (captchaWait != kCaptchaWait)
+        o["captcha_wait"] = captchaWait;
     return o;
 }
 
@@ -516,6 +524,7 @@ Loop Loop::fromJson(const QJsonObject &o)
         l.steps << LoopStep::fromJson(v.toObject());
     for (const auto &v : o.value("popups").toArray())
         l.popups << v.toString();
+    l.captchaWait = o.value("captcha_wait").toInt(kCaptchaWait);
     return l;
 }
 

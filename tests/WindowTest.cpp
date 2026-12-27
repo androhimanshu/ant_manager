@@ -587,6 +587,49 @@ void WindowTest::popups()
     LoopStore::remove("With pop-ups");
 }
 
+void WindowTest::captchaWait()
+{
+    auto *box = m_dialog->findChild<QSpinBox *>("captcha");
+    QVERIFY(box);
+    QCOMPARE(box->value(), 5);
+    add("Swipe");
+    QTest::keyClicks(field(m_dialog, "Name of the loop"), "Waits");
+    box->setValue(0);
+    QCOMPARE(box->text(), QString("Off"));
+    button("SAVE")->click();
+    Loop loop;
+    QString error;
+    QVERIFY(LoopStore::load("Waits", &loop, &error));
+    QCOMPARE(loop.captchaWait, 0);
+    box->setFocus();  // or it counts as one change with the one before
+    box->setValue(2);
+    button("UNDO")->click();
+    QCOMPARE(box->value(), 0);
+    button("NEW")->click();
+    QCOMPARE(box->value(), 5);
+    QVERIFY(!button("CONTINUE")->isVisible());
+    LoopStore::remove("Waits");
+}
+
+void WindowTest::ifCaptcha()
+{
+    add("If a CAPTCHA appears");
+    QStringList texts;
+    for (int i = 0; i < m_steps->count(); ++i) {
+        texts << m_steps->item(i)->text();
+        QVERIFY(!m_steps->item(i)->data(StepDelegate::ProblemRole).toBool());
+    }
+    QCOMPARE(texts, QStringList({"If a CAPTCHA appears", "Wait for a person at a CAPTCHA", "Else", "End if"}));
+    QTest::keyClicks(field(m_dialog, "Name of the loop"), "Asks");
+    button("SAVE")->click();
+    Loop loop;
+    QString error;
+    QVERIFY(LoopStore::load("Asks", &loop, &error));
+    QCOMPARE(loop.steps[0].check, QString("captcha"));
+    QCOMPARE(loop.steps[1].seconds, 300.0);
+    LoopStore::remove("Asks");
+}
+
 void WindowTest::newSteps()
 {
     add("Stop the loop");

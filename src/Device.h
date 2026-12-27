@@ -23,7 +23,7 @@ struct Page {
 
 // What the loop on a phone is doing, or how the last one ended.
 struct LoopInfo {
-    bool running = false, failed = false;
+    bool running = false, failed = false;  // both: it runs, but needs a person
     QString text;
 };
 

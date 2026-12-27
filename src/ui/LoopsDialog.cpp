@@ -52,7 +52,7 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"store_ip", "Store IP"},         {"tab", "Switch to a tab"},
     {"close_tab", "Close a tab"},
     {"rerun", "Rerun the loop"},       {"loop", "Run another loop"},
-    {"wait_battery", "Wait for the battery"}, {"stop", "Stop the loop"},
+    {"wait_battery", "Wait for the battery"}, {"wait_captcha", "Wait for a person at a CAPTCHA"}, {"stop", "Stop the loop"},
 };
 
 static constexpr int kMaxUndo = 200;
@@ -208,6 +208,18 @@ QWidget *LoopsDialog::buildSteps()
                          "Separate several with semicolons.");
     connect(m_popups, &QLineEdit::textEdited, this, [this] { setDirty(true); });
     close->addWidget(m_popups, 1);
+    close->addSpacing(10);
+    close->addWidget(new QLabel("Wait at a CAPTCHA"));
+    m_captcha = new QSpinBox;
+    m_captcha->setObjectName("captcha");
+    m_captcha->setRange(0, Loop::kMaxCaptchaWait / 60);
+    m_captcha->setValue(Loop::kCaptchaWait / 60);
+    m_captcha->setSuffix(" min");
+    m_captcha->setSpecialValueText("Off");
+    m_captcha->setToolTip("When a CAPTCHA appears, the loop waits this long for you to complete it on the phone.\n"
+                          "If nobody does, the loop stops.");
+    connect(m_captcha, &QSpinBox::valueChanged, this, [this] { setDirty(true); });
+    close->addWidget(m_captcha);
     lay->addLayout(close);
     connect(m_rounds, &QSpinBox::valueChanged, this, [this] { setDirty(true); });
     connect(m_pause, &QDoubleSpinBox::valueChanged, this, [this] { setDirty(true); });
@@ -252,6 +264,7 @@ QWidget *LoopsDialog::buildSteps()
     menu->addAction("If a variable is equal to", this, [this] { addStep("if_equal"); });
     menu->addAction("If a variable is not equal to", this, [this] { addStep("if_not_equal"); });
     menu->addAction("If the battery is low", this, [this] { addStep("if_battery"); });
+    menu->addAction("If a CAPTCHA appears", this, [this] { addStep("if_captcha"); });
     add->setMenu(menu);
     m_duplicate = button("DUPLICATE", "Add a copy below (Ctrl+D). An If is copied with everything in it.");
     m_up = button("UP", "Move the step up (Alt+Up). You can also drag steps.");
@@ -303,6 +316,7 @@ QWidget *LoopsDialog::buildStepForm()
         {"A command succeeds", "command"},
         {"A variable", "variable"},
         {"The battery is below", "battery"},
+        {"A CAPTCHA appears", "captcha"},
     };
     for (const auto &[name, check] : checks)
         m_check->addItem(name, check);
@@ -414,6 +428,7 @@ QWidget *LoopsDialog::buildStepForm()
         one.name = "test of step " + QString::number(row + 1);
         one.steps = {m_loop.steps[row]};
         one.popups = popups();
+        one.captchaWait = captchaWait();
         if (one.steps[0].type == "if") {
             LoopStep end;
             end.type = "end_if";
@@ -493,6 +508,10 @@ QWidget *LoopsDialog::buildRunBar()
     m_stop = button("STOP", "Stop after the current step");
     m_stop->setObjectName("stop");
     connect(m_stop, &QPushButton::clicked, this, [this] { m_runner->stop(phone()); });
+    m_continue = button("CONTINUE", "You have completed the CAPTCHA on the phone. The loop usually notices by itself.");
+    m_continue->setVisible(false);
+    connect(m_continue, &QPushButton::clicked, this, [this] { m_runner->personIsDone(phone()); });
+    row->addWidget(m_continue);
     row->addWidget(m_start);
     row->addWidget(m_stop);
     lay->addLayout(row);
@@ -513,6 +532,8 @@ void LoopsDialog::reloadNames(const QString &select)
             m_names->setCurrentRow(i);
 }
 
+static int minutes(int seconds);
+
 void LoopsDialog::showLoop(const Loop &loop)
 {
     m_loop = loop;
@@ -524,6 +545,7 @@ void LoopsDialog::showLoop(const Loop &loop)
     m_rounds->setValue(qMax(1, loop.rounds));
     m_pause->setValue(loop.pause);
     m_popups->setText(loop.popups.join("; "));
+    m_captcha->setValue(minutes(loop.captchaWait));
     m_loading = false;
     refreshStepList();
     selectStep(loop.steps.isEmpty() ? -1 : 0);
@@ -541,6 +563,14 @@ void LoopsDialog::newLoop()
     showLoop({});
     message("Give the loop a name and add its steps. Typed text is saved unencrypted, so don't use passwords.", true);
     m_name->setFocus();
+}
+
+// The file has seconds. Keeps a value that isn't a full minute as long as nobody changes it.
+static int minutes(int seconds) { return (seconds + 59) / 60; }
+
+int LoopsDialog::captchaWait() const
+{
+    return m_captcha->value() == minutes(m_loop.captchaWait) ? m_loop.captchaWait : m_captcha->value() * 60;
 }
 
 QStringList LoopsDialog::popups() const
@@ -624,6 +654,7 @@ bool LoopsDialog::save()
     m_loop.rounds = m_forever->isChecked() ? 0 : m_rounds->value();
     m_loop.pause = m_pause->value();
     m_loop.popups = popups();
+    m_loop.captchaWait = captchaWait();
     QString error = LoopStore::nameProblem(m_loop.name);
     if (error.isEmpty())
         error = m_loop.stepsProblem();
@@ -698,6 +729,7 @@ LoopsDialog::State LoopsDialog::now() const
     s.loop.rounds = m_forever->isChecked() ? 0 : m_rounds->value();
     s.loop.pause = m_pause->value();
     s.loop.popups = popups();
+    s.loop.captchaWait = captchaWait();
     return s;
 }
 
@@ -751,6 +783,7 @@ void LoopsDialog::goBack(QList<State> *from, QList<State> *to)
     m_pause->setValue(s.loop.pause);
     if (popups() != s.loop.popups)
         m_popups->setText(s.loop.popups.join("; "));
+    m_captcha->setValue(minutes(s.loop.captchaWait));
     m_loading = false;
     refreshStepList();
     // Show where it changed.
@@ -859,6 +892,10 @@ void LoopsDialog::addStep(const QString &kind)
         s.check = "battery";
         s.text = "20";
     }
+    if (kind == "if_captcha")
+        s.check = "captcha";
+    if (type == "wait_captcha")
+        s.seconds = Loop::kCaptchaWait;
     if (type == "wait_battery") {
         s.text = "50";
         s.seconds = 3600;
@@ -879,6 +916,12 @@ void LoopsDialog::addStep(const QString &kind)
             LoopStep p;
             p.type = part;
             m_loop.steps.insert(row + 1, p);
+        }
+        if (kind == "if_captcha") {
+            LoopStep wait;
+            wait.type = "wait_captcha";
+            wait.seconds = Loop::kCaptchaWait;
+            m_loop.steps.insert(row + 1, wait);
         }
     }
     refreshStepList();
@@ -1438,12 +1481,15 @@ void LoopsDialog::updateRun()
     m_test->setEnabled(!serial.isEmpty() && !running);
     m_pick->setEnabled(!serial.isEmpty() && !running && !m_picking);
     m_stop->setEnabled(running);
+    const bool waiting = running && s.value("captcha").toBool();
+    m_continue->setVisible(waiting);
 
     const int first = firstRow(serial);
     showResults(s, first);
 
     // state, what it is doing, and how far it is
     const auto [word, color] = serial.isEmpty() ? std::pair{"NO PHONE", Amber}
+                               : waiting        ? std::pair{"WAITING", Amber}
                                : running        ? std::pair{"RUNNING", Green}
                                : !ran           ? std::pair{"READY", LegendDim}
                                : failed         ? std::pair{"FAILED", Amber}
