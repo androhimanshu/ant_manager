@@ -153,12 +153,12 @@ def broadcast(args):
         return reply("tap at 1,1: 20 ms, no drift" if known else "error: there is no element with the id " + extras["element"])
     if "element" in extras:
         return reply("error: x and y must be screen pixels inside the Chromium window")
-    # "soon": it goes away after 2 s. "ticked": it stays, but says that it is done. Otherwise it stays.
+    # "soon": it goes away after 2 s. "ticked": it stays, but is ticked. "told": it only says that it is done. Otherwise it stays.
     captcha, since = read("captcha", []) or ("", 0)
     if "soon" in captcha and time.time() - since > 2:
         captcha = ""
     if command == "FIND" and text == "You are verified":
-        if "ticked" in captcha and time.time() - since > 2:
+        if "told" in captcha and time.time() - since > 2:
             return reply('0,0 text "You are verified" area 0,0 to 1,1 (1x1) (hidden)')
         return reply('error: "You are verified" was not found')
     popups = read("popups", [])
@@ -189,6 +189,8 @@ def broadcast(args):
         reply("swipe up: 100 ms")
     else:
         box = '200,500 button "I\'m not a robot" area 150,450 to 250,550 (100x100)' + ID % "0b0b0b0b" + '\n' if captcha else ""
+        if "ticked" in captcha and time.time() - since > 2:
+            box = box.replace("button", "checkbox").replace("(100x100)", "(100x100) (selected)")
         if "mention" in captcha:
             box = box.replace("button", "link").replace("I'm", "How to prove that you are")
         reply(box + '540,900 button "Check transaction" area 100,850 to 980,950 (880x100)' + ID % "1f0c9a3e" + '\n'

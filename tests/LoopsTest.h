@@ -49,9 +49,9 @@ private slots:
     void captcha_data();
     void captcha();
     void captchaNobodyComes();
+    void captchaWithoutStep();
     void captchaContinue();
     void captchaStopped();
-    void ifCaptcha();
     void tapArea();
     void tapElement();
     void tapById();

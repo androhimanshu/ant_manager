@@ -98,10 +98,6 @@ struct Loop {
     QList<LoopStep> steps;
     // Names of buttons, such as "No thanks", that are tapped whenever they show up.
     QStringList popups;
-    // How long to wait for a person when a CAPTCHA appears, in seconds. After that, the loop stops.
-    // 0 = don't look for them. The loop that was started decides for those that it runs.
-    int captchaWait = kCaptchaWait;
-    static constexpr int kCaptchaWait = 300, kMaxCaptchaWait = 3600;
     static constexpr int kMaxPopups = 10, kMaxPopupText = 80;  // Chromium cuts longer names
 
     // How the steps are nested by if, else and end_if.

@@ -50,7 +50,6 @@ private slots:
     void pickText();
     void addByPicking();
     void popups();
-    void captchaWait();
     void ifCaptcha();
     void newSteps();
     void runHistory();

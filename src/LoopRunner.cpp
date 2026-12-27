@@ -48,7 +48,6 @@ struct LoopRunner::Run {
     bool switched = false;  // to another one since then
     std::atomic<bool> personDone{false};
     QString donePage;    // where a CAPTCHA is still shown although a person has completed it
-    QString unanswered;  // nobody completed one in time. Ends the run, whatever the step says
 };
 
 static constexpr int kRetries = 2;
@@ -240,10 +239,6 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
                                                       : QString();
         update(run, {{"doing", QString("\"" + loop.name + "\"" + rounds + step + ": " + changes["doing"].toString())}});
     };
-    // Before and after the steps that one can get in the way of, unless it is turned off.
-    const auto captcha = [&](bool *waited = nullptr) {
-        return run.loop.captchaWait ? waitForPerson(run, run.loop.captchaWait, &run.unanswered, waited) : Result::Ok;
-    };
     const QStringList popups = run.popups;
     for (const QString &p : loop.popups)
         if (!run.popups.contains(p, Qt::CaseInsensitive))
@@ -291,23 +286,14 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
             // What a pop-up can get in the way of.
             static const QStringList kTouches = {"tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "wait_text"};
             const bool touches = kTouches.contains(step.type) || step.isRead() || step.looksAtPage();
+            if (touches)
+                closePopups(run);
             QString why;
-            Result r = touches ? captcha() : Result::Ok;
-            if (r == Result::Ok) {
-                if (touches)
-                    closePopups(run);
+            Result r = runStep(run, step, &why);
+            // It can also appear in the middle of the step.
+            if (r == Result::Failed && touches && step.type != "if" && !run.stop && closePopups(run) > 0)
                 r = runStep(run, step, &why);
-            }
-            // Both can also appear in the middle of the step.
-            if (r == Result::Failed && (touches || step.type == "wait_page") && step.type != "if" && !run.stop && run.unanswered.isEmpty()) {
-                bool again = false;
-                const Result waited = captcha(&again);
-                if (waited != Result::Ok)
-                    r = waited;
-                else if ((touches && closePopups(run) > 0) || again)
-                    r = runStep(run, step, &why);
-            }
-            for (int n = 0; r == Result::Failed && run.unanswered.isEmpty() && step.onFail == "retry" && n < kRetries; ++n) {
+            for (int n = 0; r == Result::Failed && step.onFail == "retry" && n < kRetries; ++n) {
                 if (!sleep(run, kRetryPauseMs))
                     break;
                 show({{"doing", QString("%1 (try %2)").arg(step.describe()).arg(n + 2)}});
@@ -321,7 +307,7 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
             if (r == Result::Ok || run.stop)
                 continue;
             const auto d = m_manager->get(run.serial);
-            if (step.type == "if" && d && d->online() && run.unanswered.isEmpty()) {
+            if (step.type == "if" && d && d->online()) {
                 results[i] = "no";
                 show({{"condition", false}});
                 i = blocks[i].next - 1;
@@ -330,13 +316,11 @@ LoopRunner::Progress LoopRunner::runRounds(Run &run, const Loop &loop, bool inne
             if (!d || !d->online()) {
                 r = Result::PhoneGone;
                 why = "the phone is not connected";
-            } else if (!run.unanswered.isEmpty()) {
-                why = run.unanswered;
             } else if (why.isEmpty()) {
                 why = "the phone did not respond";
             }
             const QString where = QString("round %1, step %2 (%3): %4").arg(round).arg(i + 1).arg(step.describe(), why);
-            if (r == Result::PhoneGone || !run.unanswered.isEmpty() || step.onFail != "skip") {
+            if (r == Result::PhoneGone || step.onFail != "skip") {
                 error = where;
                 break;
             }
@@ -708,16 +692,22 @@ LoopRunner::Captcha LoopRunner::findCaptcha(Run &run, bool anywhere)
         return Captcha::Unknown;
     static const QRegularExpression names("\\b(?:not a robot|verify (?:that )?you are human|i am human|get a new challenge|get an audio challenge)\\b",
                                           QRegularExpression::CaseInsensitiveOption);
-    bool shown = false;
+    bool shown = false, ticked = false;
     for (const QJsonValue &v : r.value("elements").toArray()) {
         const QJsonObject e = v.toObject();
         const QString state = e.value("state").toString();
-        shown |= e.value("kind").toString() != "link" && state != "hidden" && (anywhere || state != "off screen")
-                 && e.value("name").toString().contains(names);
+        if (e.value("kind").toString() == "link" || state == "hidden" || (!anywhere && state == "off screen")
+            || !e.value("name").toString().contains(names))
+            continue;
+        shown = true;
+        ticked |= e.value("selected").toBool();
     }
     if (!shown)
         return Captcha::None;
-    // The box stays on the page once it is ticked, and only a text for screen readers changes.
+    // The box stays on the page once it is ticked.
+    if (ticked)
+        return Captcha::Done;
+    // Chromium builds that don't report ticks: there may be a text for screen readers.
     const QJsonObject done = m_manager->touch(run.serial, "find", {{"text", "You are verified"}}, "loop", &status);
     return done.value("elements").toArray().isEmpty() ? Captcha::Shown : Captcha::Done;
 }
@@ -730,14 +720,12 @@ bool LoopRunner::needsPerson(Run &run)
     return !d || run.donePage != QString::number(d->page.tab) + ' ' + d->page.url;
 }
 
-LoopRunner::Result LoopRunner::waitForPerson(Run &run, int seconds, QString *error, bool *waited)
+LoopRunner::Result LoopRunner::waitForPerson(Run &run, int seconds, QString *error)
 {
     if (!needsPerson(run))
         return Result::Ok;
     run.donePage.clear();
     run.personDone = false;
-    if (waited)
-        *waited = true;
     const auto d = m_manager->get(run.serial);
     const QString title = d ? d->title() : run.serial;
     const QString limit = seconds % 60 ? QString("%1 s").arg(seconds) : QString("%1 minute%2").arg(seconds / 60).arg(seconds == 60 ? "" : "s");

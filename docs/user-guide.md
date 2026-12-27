@@ -270,16 +270,6 @@ The step doesn't scroll. For things with a text, **Tap text** is better: it find
 
 **Close pop-ups** has the buttons of pop-ups that can get in the way, such as `No thanks; Close offer`. Before each step that taps, types, swipes or looks for a text, the loop taps those that are on the screen. If a step fails and a pop-up turns out to be there, it closes it and tries the step again. The text must be the whole text of the button, so `Close` doesn't tap `Close account`; capitals don't matter. Loops that this one runs do the same. Each text takes a moment to look for, so list only what you need.
 
-**Wait at a CAPTCHA** makes the loop wait for you when a CAPTCHA appears, for 5 minutes unless you choose another time. Ant Manager never taps or solves one itself.
-
-- Before each step that taps, types, swipes or looks for something on the page, the loop checks whether one is on the screen. It checks again if such a step, or **Wait for a page**, fails.
-- While it waits, it does nothing on the phone and keeps the screen on. The dashboard and the LOOPS window show the time left, and a [sound](#sounds) plays at once and then every minute.
-- Complete the CAPTCHA on the phone. The loop notices when it is gone or ticked, and goes on with the same step. If it doesn't notice, press **CONTINUE** in the LOOPS window, with that phone chosen.
-- If nobody completes it in time, the loop stops as failed, whatever **If it fails** says. A loop that runs this one stops too.
-- The setting of the loop you start also counts for the loops that it runs. **Off** (0) turns it off.
-
-It knows the usual boxes of reCAPTCHA, hCaptcha and Cloudflare by their English names, and Cloudflare's page "Just a moment...". It doesn't notice those in other languages, or other kinds, such as letters in a picture.
-
 **Switch to a tab** finds only tabs that are open: the incognito ones if you are in incognito, else the others. Prefer the address, as numbers change when tabs are opened or closed. A tab that wasn't used for a while loads again, so add a **Wait for** step. The next **Open an address** goes back to the loop's own tab first. This step needs a Chromium build with the `TAB` command.
 
 **Close a tab** closes one tab, without asking. It finds the tab in the same way.
@@ -325,7 +315,7 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | The time is | This computer's clock is in the range, such as `09:00-17:30` or `22:00-06:00`. The end isn't included. |
 | A command succeeds | A [command](#commands) ends with exit code 0 |
 | The battery is below | The phone's battery has less than this percentage. If the level is unknown, the answer is no. |
-| A CAPTCHA appears | One that Ant Manager [recognizes](#loops) is on the screen and not completed yet |
+| A CAPTCHA appears | One that Ant Manager recognizes is on the screen and not completed yet. See below. |
 | A variable | A [variable](#variables) compares to a value in the way you choose, such as **is at least** `5` |
 
 **ADD STEP → If an element ID appears** sets up the If for reacting to one certain element, also one without a text. For example, to close a banner only when it is there:
@@ -350,7 +340,11 @@ To pick the element, it has to be on the phone's page at that moment. **Wait up 
 
 Add your own steps before or after the wait, such as **Play a sound** or **Run a command**. If nobody completes the CAPTCHA in time, the loop stops, unless you set the wait to be skipped.
 
-You only need this for steps of your own: [**Wait at a CAPTCHA**](#loops) already makes every loop wait. That setting still counts for the other steps, so if you skip the wait here, turn it **Off**, or the next tap waits again.
+- Loops only notice a CAPTCHA where you put this If, or the wait on its own. Put it where one can appear, such as after opening a page.
+- While it waits, the loop does nothing on the phone and keeps the screen on. The dashboard and the LOOPS window show the time left, and a [sound](#sounds) plays at once and then every minute. Ant Manager never taps or solves a CAPTCHA itself.
+- Complete it on the phone. The loop notices when it is ticked or gone, and goes on. If it doesn't notice, press **CONTINUE** in the LOOPS window, with that phone chosen.
+- It knows the usual boxes of reCAPTCHA, hCaptcha and Cloudflare by their English names, and Cloudflare's page "Just a moment...". It doesn't notice those in other languages, or other kinds, such as letters in a picture.
+- It needs a recent Chromium build. Older ones don't report that a box is ticked, and miss everything on pages that have their form in a frame (`<fieldset>`).
 
 To need two conditions at once, put an If inside another If.
 

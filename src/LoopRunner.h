@@ -77,8 +77,7 @@ private:
     int closePopups(Run &run);
     // Only people complete CAPTCHAs. This looks for one and, if it is there, waits until a
     // person has done so. error: why it failed, such as nobody did in time.
-    // waited: whether there was one.
-    Result waitForPerson(Run &run, int seconds, QString *error, bool *waited = nullptr);
+    Result waitForPerson(Run &run, int seconds, QString *error);
     bool needsPerson(Run &run);  // for a CAPTCHA that is on the screen now
     enum class Captcha { None, Shown, Done, Unknown };
     // anywhere: also counts one that is scrolled out of view.

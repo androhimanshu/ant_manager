@@ -381,54 +381,68 @@ void LoopsTest::popupsOfAnotherLoop()
     LoopStore::remove("Inner");
 }
 
+// Watches for a CAPTCHA for a second, and waits for a person.
+static QList<LoopStep> ifCaptcha(double wait, const QString &onFail = "stop")
+{
+    LoopStep appears = step("if"), person = step("wait_captcha");
+    appears.check = "captcha";
+    appears.seconds = 1;
+    person.seconds = wait;
+    person.onFail = onFail;
+    return {appears, person, step("else"), step("swipe"), step("end_if")};
+}
+
 void LoopsTest::captcha_data()
 {
     QTest::addColumn<QString>("page");
-    QTest::addColumn<int>("wait");
     QTest::addColumn<bool>("waits");
-    QTest::newRow("goes away") << "captcha-soon" << 20 << true;
-    QTest::newRow("stays, but is ticked") << "captcha-ticked" << 20 << true;
-    QTest::newRow("only a link about them") << "captcha-mention" << 20 << false;
-    QTest::newRow("turned off") << "captcha" << 0 << false;
-    QTest::newRow("none") << "tools" << 20 << false;
+    QTest::newRow("goes away") << "captcha-soon" << true;
+    QTest::newRow("stays, but is ticked") << "captcha-ticked" << true;
+    QTest::newRow("stays, but says that it is done") << "captcha-told" << true;
+    QTest::newRow("only a link about them") << "captcha-mention" << false;
+    QTest::newRow("none") << "tools" << false;
 }
 
 // The loop does nothing on the phone until a person has completed it.
 void LoopsTest::captcha()
 {
     QFETCH(QString, page);
-    QFETCH(int, wait);
     QFETCH(bool, waits);
-    Loop loop = loopOf({step("open", "https://site.test/" + page), step("tap", "Check transaction")});
-    loop.captchaWait = wait;
     int asked = 0;
     const auto c = connect(m_runner.get(), &LoopRunner::personNeeded, this, [&] { ++asked; });
     QElapsedTimer t;
     t.start();
-    const Outcome o = run(*m_runner, loop);
+    const Outcome o = run(*m_runner, loopOf(QList<LoopStep>{step("open", "https://site.test/" + page)} + ifCaptcha(20) + QList<LoopStep>{step("tap", "Check transaction")}));
     disconnect(c);
-    QVERIFY2(o.results == QStringList({"done", "done"}), qPrintable(o.doing));
+    QVERIFY2(o.results == (waits ? QStringList({"done", "yes", "done", "", "", "", "done"})
+                                 : QStringList({"done", "no", "", "", "done", "", "done"})), qPrintable(o.doing));
     QCOMPARE(asked, waits ? 1 : 0);
-    QCOMPARE(FakePhones::calls("FAKE1").filter("tap "), QStringList("tap Check transaction"));
     if (waits)
         QVERIFY(t.elapsed() > 2000);
 }
 
-// Not even a step that may be skipped, or one of another loop, goes on.
 void LoopsTest::captchaNobodyComes()
 {
-    LoopStep tap = step("tap", "Check transaction");
-    tap.onFail = "skip";
-    save("Inner", {step("open", "https://site.test/captcha"), tap, step("swipe")});
-    LoopStep inner = step("loop", "Inner");
-    inner.onFail = "skip";
-    Loop outer = loopOf({inner, step("swipe")}, 3, "Outer");
-    outer.captchaWait = 2;
-    const Outcome o = run(*m_runner, outer);
-    QCOMPARE(o.results, QStringList({"failed", ""}));
-    QVERIFY2(o.doing.startsWith("Failed in round 1") && o.doing.contains("nobody completed it within 2 s"), qPrintable(o.doing));
-    QCOMPARE(FakePhones::calls("FAKE1").filter(QRegularExpression("^(tap|swipe) ")), QStringList());
-    LoopStore::remove("Inner");
+    const auto test = [&](const QString &onFail) {
+        FakePhones::clear();
+        return run(*m_runner, loopOf(QList<LoopStep>{step("open", "https://site.test/captcha")} + ifCaptcha(2, onFail) + QList<LoopStep>{step("tap", "Check transaction")}));
+    };
+    const Outcome o = test("stop");
+    QCOMPARE(o.results, QStringList({"done", "yes", "failed", "", "", "", ""}));
+    QVERIFY2(o.doing.contains("nobody completed it within 2 s"), qPrintable(o.doing));
+    QCOMPARE(FakePhones::calls("FAKE1").filter("tap "), QStringList());
+    QCOMPARE(test("skip").results, QStringList({"done", "yes", "skipped", "", "", "", "done"}));
+}
+
+// Only the steps for it do anything about one.
+void LoopsTest::captchaWithoutStep()
+{
+    int asked = 0;
+    const auto c = connect(m_runner.get(), &LoopRunner::personNeeded, this, [&] { ++asked; });
+    const Outcome o = run(*m_runner, loopOf({step("open", "https://site.test/captcha"), step("tap", "Check transaction"), step("swipe")}));
+    disconnect(c);
+    QCOMPARE(o.results, QStringList({"done", "done", "done"}));
+    QCOMPARE(asked, 0);
 }
 
 // If the page still shows it, a person can say that it is done, and isn't asked again there.
@@ -439,46 +453,21 @@ void LoopsTest::captchaContinue()
         ++asked;
         m_runner->personIsDone(serial);
     });
-    const Outcome o = run(*m_runner, loopOf({step("open", "https://site.test/captcha"), step("tap", "Check transaction"), step("swipe")}, 2));
+    const Outcome o = run(*m_runner, loopOf(QList<LoopStep>{step("open", "https://site.test/captcha")} + ifCaptcha(20) + ifCaptcha(20), 2));
     disconnect(c);
-    QVERIFY2(o.results == QStringList({"done", "done", "done"}), qPrintable(o.doing));
+    QVERIFY2(o.results == QStringList({"done", "yes", "done", "", "", "", "no", "", "", "done", ""}), qPrintable(o.doing));
     QCOMPARE(asked, 2);  // once in each round, as the page was opened again
 }
 
 void LoopsTest::captchaStopped()
 {
     QString error;
-    QVERIFY(m_runner->start("FAKE1", loopOf({step("open", "https://site.test/captcha"), step("swipe")}), &error));
+    QVERIFY(m_runner->start("FAKE1", loopOf(QList<LoopStep>{step("open", "https://site.test/captcha")} + ifCaptcha(20)), &error));
     QTRY_VERIFY_WITH_TIMEOUT(m_runner->status("FAKE1").value("captcha").toBool(), 10000);
     QVERIFY(m_runner->status("FAKE1").value("doing").toString().startsWith("CAPTCHA: complete it on the phone, "));
     m_runner->stop("FAKE1");
     QTRY_VERIFY_WITH_TIMEOUT(!m_runner->isRunning("FAKE1"), 3000);
     QVERIFY(m_runner->status("FAKE1").value("stopped").toBool() && !m_runner->status("FAKE1").value("captcha").toBool());
-}
-
-// The step works on its own, also if the loop doesn't look for CAPTCHAs by itself.
-void LoopsTest::ifCaptcha()
-{
-    LoopStep appears = step("if"), wait = step("wait_captcha");
-    appears.check = "captcha";
-    appears.seconds = 1;
-    wait.seconds = 20;
-    const auto test = [&](const QString &page) {
-        FakePhones::clear();
-        Loop loop = loopOf({step("open", "https://site.test/" + page), appears, wait, step("else"), step("swipe"), step("end_if"), step("tap", "Check transaction")});
-        loop.captchaWait = 0;
-        return run(*m_runner, loop);
-    };
-    QCOMPARE(test("captcha-soon").results, QStringList({"done", "yes", "done", "", "", "", "done"}));
-    QCOMPARE(test("tools").results, QStringList({"done", "no", "", "", "done", "", "done"}));
-    wait.seconds = 1;
-    Outcome o = test("captcha");
-    QCOMPARE(o.results, QStringList({"done", "yes", "failed", "", "", "", ""}));
-    QVERIFY2(o.doing.contains("nobody completed it within 1 s"), qPrintable(o.doing));
-    QCOMPARE(FakePhones::calls("FAKE1").filter("tap "), QStringList());
-    // Unlike with the setting of the loop, the step decides what happens then.
-    wait.onFail = "skip";
-    QCOMPARE(test("captcha").results, QStringList({"done", "yes", "skipped", "", "", "", "done"}));
 }
 
 static LoopStep areaStep(const QRect &a, const QString &element = {})

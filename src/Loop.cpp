@@ -477,8 +477,6 @@ QString Loop::stepsProblem() const
             if (c.category() == QChar::Other_Control)
                 return "the button of a pop-up must be a single line";
     }
-    if (captchaWait < 0 || captchaWait > kMaxCaptchaWait)
-        return QString("the wait at a CAPTCHA must be 0 to %1 seconds").arg(kMaxCaptchaWait);
     const QList<Block> nested = blocks();
     for (int i = 0; i < steps.size(); ++i) {
         const QString p = steps[i].problem().isEmpty() ? nested[i].problem : steps[i].problem();
@@ -509,8 +507,6 @@ QJsonObject Loop::toJson() const
     QJsonObject o{{"name", name}, {"rounds", rounds}, {"pause", pause}, {"steps", a}};
     if (!popups.isEmpty())
         o["popups"] = QJsonArray::fromStringList(popups);
-    if (captchaWait != kCaptchaWait)
-        o["captcha_wait"] = captchaWait;
     return o;
 }
 
@@ -524,7 +520,6 @@ Loop Loop::fromJson(const QJsonObject &o)
         l.steps << LoopStep::fromJson(v.toObject());
     for (const auto &v : o.value("popups").toArray())
         l.popups << v.toString();
-    l.captchaWait = o.value("captcha_wait").toInt(kCaptchaWait);
     return l;
 }
 
