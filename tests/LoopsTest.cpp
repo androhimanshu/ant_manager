@@ -459,6 +459,23 @@ void LoopsTest::captchaContinue()
     QCOMPARE(asked, 2);  // once in each round, as the page was opened again
 }
 
+void LoopsTest::stepNames()
+{
+    LoopStep s = step("tap", "Not on the page");
+    s.seconds = 0;
+    QVERIFY(!s.toJson().contains("label"));
+    s.label = "Press the button";
+    QCOMPARE(LoopStep::fromJson(s.toJson()).describe(), s.label);
+    QCOMPARE(s.defaultName(), QString("Tap \"Not on the page\""));
+    const Outcome o = run(*m_runner, loopOf({step("open", "https://site.test/tools"), s}));
+    QCOMPARE(o.results, QStringList({"done", "failed"}));
+    QVERIFY2(o.doing.contains("step 2 (Press the button)"), qPrintable(o.doing));
+    s.label = QString(61, 'x');
+    QVERIFY(s.problem().contains("60"));
+    s.label = "two\nlines";
+    QVERIFY(s.problem().contains("single line"));
+}
+
 void LoopsTest::addressLists()
 {
     const QStringList two = {"https://a.com/x,y", "http://b.org/"};

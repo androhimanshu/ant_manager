@@ -371,6 +371,31 @@ void WindowTest::undoTyping()
     QCOMPARE(text->text(), QString("Hello"));
 }
 
+void WindowTest::stepNames()
+{
+    add("Swipe");
+    const QString usual = m_steps->item(0)->text();
+    QTest::keyClick(m_dialog, Qt::Key_F2);
+    auto *name = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+    QVERIFY(name);
+    QCOMPARE(name->placeholderText(), usual);
+    QTest::keyClicks(name, "Go to the prices");
+    QCOMPARE(m_steps->item(0)->text(), QString("Go to the prices"));
+    QCOMPARE(m_steps->item(0)->toolTip(), usual);
+    button("DUPLICATE")->click();
+    QCOMPARE(m_steps->item(1)->text(), QString("Go to the prices"));
+    button("UNDO")->click();
+    m_steps->setCurrentRow(0);
+    name->clear();
+    QTest::keyClicks(name, " ");  // counts as none
+    QCOMPARE(m_steps->item(0)->text(), usual);
+    // An Else has none.
+    add("If / else");
+    QVERIFY(name->isVisible());
+    m_steps->setCurrentRow(2);
+    QVERIFY(m_steps->item(2)->text() == "Else" && !name->isVisible());
+}
+
 void WindowTest::undoSettings()
 {
     m_names->setCurrentItem(m_names->findItems("Checker", Qt::MatchExactly).value(0));

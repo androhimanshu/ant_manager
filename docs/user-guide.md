@@ -237,6 +237,8 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 
 **To rearrange steps,** drag them, or use **UP** and **DOWN** (Alt+Up, Alt+Down). While you drag, the other steps slide apart to show where it will land; Esc puts it back. Dragging an **If** takes along everything in it. Its **Else** and **End if** move alone, so that you can change which steps belong to it.
 
+**To name a step,** select it and fill in **Name** at the top right, or press F2. The steps, the dashboard, the log and the run history then show that name. The field shows the default name in grey, such as `Tap "Send"`; empty it to use that one again. In the list of steps, point at a named step to see what it does.
+
 **UNDO** and **REDO** (Ctrl+Z, Ctrl+Shift+Z) go back and forth through all changes of the loop since you opened it, also after saving. Typing in one field counts as one change.
 
 **DUPLICATE** (Ctrl+D) adds a copy of the step below it. For an If, it copies the whole If with the steps in it.

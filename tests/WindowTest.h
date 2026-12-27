@@ -41,6 +41,7 @@ private slots:
     void limit();
     void undoAndRedo();
     void undoTyping();
+    void stepNames();
     void undoSettings();
     void pickElement();
     void pickId();

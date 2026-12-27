@@ -287,6 +287,9 @@ QWidget *LoopsDialog::buildStepForm()
     m_form = new QFormLayout;
     m_form->setSpacing(10);
     m_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    m_label = new QLineEdit;
+    m_label->setMaxLength(LoopStep::kMaxLabel);
+    m_label->setToolTip("A name of your own for this step (F2). Leave it empty for the default name.");
     m_type = new QComboBox;
     for (const auto &t : kTypeNames)
         m_type->addItem(t.name, t.type);
@@ -361,6 +364,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_onFail->addItem("Stop the loop", "stop");
     m_onFail->addItem("Try twice more, then stop", "retry");
     m_onFail->addItem("Skip the step", "skip");
+    m_form->addRow("Name", m_label);
     m_form->addRow("Do", m_type);
     m_form->addRow("If", m_check);
     m_form->addRow("Variable", m_variable);
@@ -395,6 +399,13 @@ QWidget *LoopsDialog::buildStepForm()
             showStep();
         });
     connect(m_text, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
+    connect(m_label, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
+    connect(new QShortcut(Qt::Key_F2, this), &QShortcut::activated, this, [this] {
+        if (m_label->isVisible()) {
+            m_label->setFocus();
+            m_label->selectAll();
+        }
+    });
     connect(m_id, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
     connect(m_variable, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
     connect(m_sound, &SoundPicker::changed, this, &LoopsDialog::readStep);
@@ -835,6 +846,8 @@ void LoopsDialog::refreshStepList()
             item->setData(StepDelegate::ProblemRole, true);
             item->setData(StepDelegate::DetailRole, "incomplete");
             item->setToolTip(problem.toHtmlEscaped());
+        } else if (s.describe(true) != s.defaultName(true)) {
+            item->setToolTip(s.defaultName(true).toHtmlEscaped());
         }
     }
     m_steps->setCurrentRow(qMin(row, m_steps->count() - 1));
@@ -1033,6 +1046,8 @@ void LoopsDialog::showStep()
     m_seconds->setRange(0, s.maxSeconds());
     m_seconds->setValue(s.seconds);
     m_onFail->setCurrentIndex(m_onFail->findData(s.onFail));
+    m_label->setText(s.label);
+    m_label->setPlaceholderText(s.defaultName(true));
     m_loading = false;
 
     const QString t = any ? s.type : QString();
@@ -1040,6 +1055,7 @@ void LoopsDialog::showStep()
     const bool text = t.startsWith("open") || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
                       || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || (tab && !s.isTabNumber());
     const bool compares = t == "if" && s.check == "variable";
+    m_form->setRowVisible(m_label, any && t != "else" && t != "end_if");
     m_form->setRowVisible(m_type, any && !s.isBlock());
     m_form->setRowVisible(m_check, t == "if");
     m_form->setRowVisible(m_variable, t == "set" || compares);
@@ -1177,6 +1193,8 @@ void LoopsDialog::readStep()
     s.key = m_key->currentData().toString();
     s.seconds = m_seconds->value();
     s.onFail = m_onFail->currentData().toString();
+    s.label = m_label->text();
+    m_label->setPlaceholderText(s.defaultName(true));
     refreshStepList();
     setDirty(true);
 }

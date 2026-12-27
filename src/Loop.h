@@ -39,6 +39,8 @@ struct LoopStep {
     QString from = "text";    // set: one of kSources. tab, close_tab: one of kTabBy
     QString compare = "is";   // if variable: one of Variables::comparisons()
     QString onFail = "stop";
+    QString label;            // a name of its own for people. Empty = defaultName()
+    static constexpr int kMaxLabel = 60;
 
     // if, else, end_if: they decide which of the other steps run.
     bool isBlock() const { return type == "if" || type == "else" || type == "end_if"; }
@@ -81,7 +83,8 @@ struct LoopStep {
     LoopStep expanded(const Variables::Map &values, int round) const;
     // For people. Typed text and commands are only included if showTyped is set,
     // as they can be private.
-    QString describe(bool showTyped = false) const;
+    QString describe(bool showTyped = false) const;  // the name that people gave it, or else:
+    QString defaultName(bool showTyped = false) const;
     // Empty if the step can be run, or what is wrong with it.
     // Texts with variables are only checked fully once they are expanded.
     QString problem(bool isExpanded = false) const;

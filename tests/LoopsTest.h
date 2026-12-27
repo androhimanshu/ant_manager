@@ -52,6 +52,7 @@ private slots:
     void captchaWithoutStep();
     void captchaContinue();
     void addressLists();
+    void stepNames();
     void openRandom();
     void captchaStopped();
     void tapArea();

@@ -106,6 +106,12 @@ bool LoopStep::isWebsite(const QString &url)
 
 QString LoopStep::describe(bool showTyped) const
 {
+    const QString own = type == "else" || type == "end_if" ? QString() : label.trimmed();
+    return own.isEmpty() ? defaultName(showTyped) : own;
+}
+
+QString LoopStep::defaultName(bool showTyped) const
+{
     const QString q = '"' + (text.size() > 60 ? text.left(60) + "…" : text) + '"';
     if (type == "open")
         return "Open " + (text.size() > 60 ? text.left(60) + "…" : text);
@@ -239,6 +245,11 @@ QString LoopStep::problem(bool isExpanded) const
         return "unknown type \"" + type + "\"";
     if (!kOnFail.contains(onFail))
         return "on_fail must be stop, retry or skip";
+    if (label.size() > kMaxLabel)
+        return QString("the name is longer than %1 characters").arg(kMaxLabel);
+    for (const QChar c : label)
+        if (c.category() == QChar::Other_Control)
+            return "the name must be a single line";
     if (type == "open" || type == "open_random") {
         if (text.size() > kMaxUrl)
             return QString("the text is longer than %1 characters").arg(kMaxUrl);
@@ -387,6 +398,8 @@ QJsonObject LoopStep::toJson() const
         o["seconds"] = seconds;
     if (onFail != "stop" && !isBlock())
         o["on_fail"] = onFail;
+    if (!label.trimmed().isEmpty())
+        o["label"] = label.trimmed();
     return o;
 }
 
@@ -413,6 +426,7 @@ LoopStep LoopStep::fromJson(const QJsonObject &o)
     if (s.type == "set" && !o.contains("seconds"))
         s.seconds = 30;
     s.onFail = o.value("on_fail").toString("stop");
+    s.label = o.value("label").toString();
     return s;
 }
 
