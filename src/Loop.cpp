@@ -8,12 +8,13 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
 
-const QStringList LoopStep::kTypes = {"open", "tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "key", "wait", "wait_page", "wait_text",
+const QStringList LoopStep::kTypes = {"open", "open_random", "tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "key", "wait", "wait_page", "wait_text",
                                       "command", "sound", "set", "store_ip", "tab", "close_tab", "rerun", "loop",
                                       "wait_battery", "wait_captcha", "stop", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text", "element", "not_element",
@@ -29,8 +30,7 @@ static constexpr int kMaxPause = 3600;
 
 static QString secondsText(double s) { return QString::number(s) + (s == 1 ? " second" : " seconds"); }
 
-// "https://www.Example.com/a" -> "example.com". Empty if it isn't a site.
-static QString siteOf(const QString &text)
+QString LoopStep::siteOf(const QString &text)
 {
     const QString t = text.trimmed();
     QString host = QUrl(t.contains("://") ? t : "https://" + t).host().toLower();
@@ -41,6 +41,14 @@ static QStringList siteList(const QString &text)
 {
     static const QRegularExpression separator("[,;\\s]+");
     return text.split(separator, Qt::SkipEmptyParts);
+}
+
+QStringList LoopStep::addressList(const QString &text)
+{
+    static const QRegularExpression separator("[,;]*\\s+|[,;]+(?=https?://)",
+                                              QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression end("[,;]+$");
+    return QString(text).trimmed().remove(end).split(separator, Qt::SkipEmptyParts);
 }
 
 bool LoopStep::isSite(const QString &url, const QString &sites)
@@ -101,6 +109,10 @@ QString LoopStep::describe(bool showTyped) const
     const QString q = '"' + (text.size() > 60 ? text.left(60) + "…" : text) + '"';
     if (type == "open")
         return "Open " + (text.size() > 60 ? text.left(60) + "…" : text);
+    if (type == "open_random") {
+        const qsizetype n = addressList(text).size();
+        return n == 1 ? "Open " + q.mid(1, q.size() - 2) : QString("Open one of %1 addresses at random").arg(n);
+    }
     if (type == "tap")
         return "Tap " + q + (index > 1 ? QString(" (match %1)").arg(index) : QString());
     if (type == "tap_at")
@@ -187,6 +199,8 @@ QString LoopStep::describe(bool showTyped) const
             {"title", "If the title has "},       {"text", "If the page shows "},
             {"not_text", "If the page doesn't show "},
         };
+        if (check == "site" && siteList(text).size() > 1)
+            return "If the site is in " + q;
         return words.value(check, "If ") + q;
     }
     if (type == "else")
@@ -210,7 +224,11 @@ LoopStep LoopStep::expanded(const Variables::Map &values, int round) const
         const QStringList items = text.split(',');
         s.text = items[(qMax(1, round) - 1) % items.size()].trimmed();
     }
-    s.text = type == "open" ? Variables::expandUrl(s.text, values) : Variables::expand(s.text, values);
+    if (type == "open_random") {
+        const QStringList items = addressList(text);
+        s.text = items.isEmpty() ? QString() : items[QRandomGenerator::global()->bounded(items.size())];
+    }
+    s.text = type.startsWith("open") ? Variables::expandUrl(s.text, values) : Variables::expand(s.text, values);
     return s;
 }
 
@@ -221,19 +239,26 @@ QString LoopStep::problem(bool isExpanded) const
         return "unknown type \"" + type + "\"";
     if (!kOnFail.contains(onFail))
         return "on_fail must be stop, retry or skip";
-    if (type == "open") {
-        QString t = text;
-        if (open) {  // check the parts that are known
-            static const QRegularExpression first("^\\{[A-Za-z]");
-            Variables::Map any;
-            for (const QString &v : variables())
-                any[v] = "1";
-            t = first.match(text).hasMatch() ? QString("https://x") : Variables::expandUrl(text, any);
+    if (type == "open" || type == "open_random") {
+        if (text.size() > kMaxUrl)
+            return QString("the text is longer than %1 characters").arg(kMaxUrl);
+        const QStringList addresses = type == "open" || isExpanded ? QStringList{text} : addressList(text);
+        if (addresses.isEmpty())
+            return "the list of addresses is empty";
+        for (const QString &address : addresses) {
+            QString t = address;
+            if (open) {  // check the parts that are known
+                static const QRegularExpression first("^\\{[A-Za-z]");
+                Variables::Map any;
+                for (const QString &v : variables())
+                    any[v] = "1";
+                t = first.match(address).hasMatch() ? QString("https://x") : Variables::expandUrl(address, any);
+            }
+            const QUrl url(t, QUrl::StrictMode);
+            if (!url.isValid() || url.host().isEmpty() || (url.scheme() != "https" && url.scheme() != "http"))
+                return addresses.size() == 1 ? QString("the address must start with https:// or http://")
+                                             : "\"" + address.left(60) + "\" must start with https:// or http://";
         }
-        const QUrl url(t, QUrl::StrictMode);
-        if (text.size() > kMaxUrl || !url.isValid() || url.host().isEmpty()
-            || (url.scheme() != "https" && url.scheme() != "http"))
-            return "the address must start with https:// or http://";
     }
     if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
         || (type == "if" && checkHasText()) || type == "command" || type == "set" || type == "wait_battery"
@@ -312,7 +337,7 @@ QString LoopStep::problem(bool isExpanded) const
         return "the number of swipes must be 1 to 100";
     if (type == "key" && key != "back" && key != "enter")
         return "the key must be back or enter";
-    if ((type == "wait" || type == "open" || type == "tab" || type == "if" || isCommand() || isRead() || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= maxSeconds()))
+    if ((type == "wait" || type.startsWith("open") || type == "tab" || type == "if" || isCommand() || isRead() || type.startsWith("wait_")) && !(seconds >= 0 && seconds <= maxSeconds()))
         return QString("the time must be 0 to %1 seconds").arg(maxSeconds());
     return {};
 }
@@ -320,7 +345,7 @@ QString LoopStep::problem(bool isExpanded) const
 QJsonObject LoopStep::toJson() const
 {
     QJsonObject o{{"type", type}};
-    if (type == "open" || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
+    if (type.startsWith("open") || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
         || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set" || type == "loop" || type == "wait_battery"
         || (isTab() && !isTabNumber()))
         o["text"] = text;
@@ -357,7 +382,7 @@ QJsonObject LoopStep::toJson() const
         o["count"] = count;
     if (type == "key")
         o["key"] = key;
-    if (type == "wait" || type == "open" || type == "tab" || (type == "if" && checkWaits()) || isCommand() || isRead()
+    if (type == "wait" || type.startsWith("open") || type == "tab" || (type == "if" && checkWaits()) || isCommand() || isRead()
         || type.startsWith("wait_"))
         o["seconds"] = seconds;
     if (onFail != "stop" && !isBlock())

@@ -83,6 +83,7 @@ private:
     // anywhere: also counts one that is scrolled out of view.
     Captcha findCaptcha(Run &run, bool anywhere);
     Result set(Run &run, const LoopStep &step, QString *error);
+    void setVariable(Run &run, const QString &name, const QString &value);
     Variables::Map values(const Run &run) const;  // all, with the built-in ones
     Result touch(Run &run, const QString &command, const QHash<QString, QString> &params, QString *error);
     // Waits until the condition is true: see LoopStep::check.

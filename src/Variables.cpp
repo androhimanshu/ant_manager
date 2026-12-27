@@ -35,7 +35,7 @@ namespace Variables {
 
 const QStringList &builtIn()
 {
-    static const QStringList list = {"round", "loop", "phone", "serial", "serial_no", "url", "title", "date", "time"};
+    static const QStringList list = {"round", "loop", "phone", "serial", "serial_no", "url", "title", "date", "time", "random_site"};
     return list;
 }
 

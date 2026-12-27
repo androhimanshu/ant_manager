@@ -43,7 +43,8 @@
 using namespace Theme;
 
 static const struct { const char *type, *name; } kTypeNames[] = {
-    {"open", "Open an address"},       {"tap", "Tap text"},
+    {"open", "Open an address"},       {"open_random", "Open a random address"},
+    {"tap", "Tap text"},
     {"tap_element", "Tap an element by ID"}, {"tap_area", "Tap an area"},
     {"tap_at", "Tap coordinates"},     {"swipe", "Swipe"},
     {"type", "Type"},                  {"key", "Press a key"},
@@ -249,6 +250,7 @@ QWidget *LoopsDialog::buildSteps()
         menu->addAction(t.name, this, [this, type = QString(t.type)] { addStep(type); });
     menu->addSeparator();
     menu->addAction("If / else", this, [this] { addStep("if"); });
+    menu->addAction("If the site is in a list", this, [this] { addStep("if_site"); });
     menu->addAction("If the site is not in a list", this, [this] { addStep("if_not_site"); });
     menu->addAction("If an element ID appears", this, [this] { addStep("if_element"); });
     menu->addAction("If a variable is equal to", this, [this] { addStep("if_equal"); });
@@ -290,7 +292,7 @@ QWidget *LoopsDialog::buildStepForm()
         m_type->addItem(t.name, t.type);
     m_check = new QComboBox;
     const std::pair<const char *, const char *> checks[] = {
-        {"The site is", "site"},
+        {"The site is in the list", "site"},
         {"The site is not in the list", "not_site"},
         {"The address has", "page"},
         {"The address doesn't have", "not_page"},
@@ -1035,7 +1037,7 @@ void LoopsDialog::showStep()
 
     const QString t = any ? s.type : QString();
     const bool tab = any && s.isTab();
-    const bool text = t == "open" || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
+    const bool text = t.startsWith("open") || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
                       || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || (tab && !s.isTabNumber());
     const bool compares = t == "if" && s.check == "variable";
     m_form->setRowVisible(m_type, any && !s.isBlock());
@@ -1066,7 +1068,7 @@ void LoopsDialog::showStep()
     m_count->setToolTip(t == "rerun" ? "How often this step can rerun the loop. After that, the loop goes on with the next step."
                                      : QString());
     m_form->setRowVisible(m_key, t == "key");
-    m_form->setRowVisible(m_seconds, t == "wait" || t == "open" || t == "tab" || (t == "if" && s.checkWaits()) || (any && (s.isCommand() || s.isRead())) || t.startsWith("wait_"));
+    m_form->setRowVisible(m_seconds, t == "wait" || t.startsWith("open") || t == "tab" || (t == "if" && s.checkWaits()) || (any && (s.isCommand() || s.isRead())) || t.startsWith("wait_"));
     m_form->setRowVisible(m_onFail, any && !s.isBlock() && t != "wait" && t != "rerun" && t != "stop");
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
@@ -1089,12 +1091,18 @@ void LoopsDialog::labelText(const LoopStep &s)
     QString label = "Text", example, tip;
     if (what == "open") {
         label = "Address";
+    } else if (what == "open_random") {
+        label = "Addresses";
+        example = "https://example.com, https://example.org/page";
+        tip = "Separated by commas or spaces. Each time, the step opens one of them at random.\n"
+              "In an If, {random_site} stands for the site of that address.";
     } else if (what == "wait_page") {
         label = "Address has";
     } else if (what.endsWith("site")) {
         label = "Sites";
         example = "example.com, example.org";
-        tip = "One or more sites, separated by commas. Parts such as m.example.com are included.";
+        tip = "One or more sites, separated by commas. Parts such as m.example.com are included.\n"
+              "{random_site} is the site that Open a random address chose.";
     } else if (s.isTab()) {
         example = "example.com";
         tip = "A part of the address or title of the tab";

@@ -211,6 +211,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Step | What it does |
 |---|---|
 | Open an address | Empties the loop's tab, opens the address and waits until the page has a title |
+| Open a random address | The same with one address from a list, chosen at random each time. Separate the addresses with commas or spaces. |
 | Tap text | Finds something by its text, scrolls to it and taps it. **Match** chooses between several with the same text. |
 | Tap an element by ID | Finds one certain element, scrolls to it and taps a random point in it. See below. |
 | Tap an area | Taps a random point in an element or a frame. See below. |
@@ -301,7 +302,7 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 
 | If | True when |
 |---|---|
-| The site is | The page belongs to the site, including parts such as `m.example.com`. `notexample.com` doesn't count. Only the name matters: `example.com` and `example.com/anything` are the same, on the page and in this field. For several sites, separate them with commas. |
+| The site is in the list | The page belongs to one of the sites, including parts such as `m.example.com`. `notexample.com` doesn't count. Only the name matters: `example.com` and `example.com/anything` are the same, on the page and in this field. Enter one site, or several separated by commas. |
 | The site is not in the list | A website is open that is none of the listed sites. Blank pages and files on the phone don't count. |
 | The address has, or doesn't have | The text is, or isn't, anywhere in the address |
 | The title has | The text is in the title of the page |
@@ -383,7 +384,9 @@ To use a value, write the name in braces in the text of any other step, or press
 - Open an address: `https://example.com/search?q={city}`. Spaces and special characters are encoded for you, except in a variable at the very start of the address.
 - Wait for text: `Results for {city}`
 
-These are always there, and you can't set them: `{round}`, `{loop}`, `{phone}` (its name), `{serial_no}` (its adb serial number, also as `{serial}`), `{url}` and `{title}` of the open page, `{date}` such as 2026-12-25, and `{time}` such as 14:05.
+These are always there, and you can't set them: `{round}`, `{loop}`, `{phone}` (its name), `{serial_no}` (its adb serial number, also as `{serial}`), `{url}` and `{title}` of the open page, `{date}` such as 2026-12-25, and `{time}` such as 14:05. `{random_site}` is the site that **Open a random address** chose last, such as `example.com`.
+
+To check that a random address really led to its own site, enter `{random_site}` in **If the site is in a list** or **If the site is not in a list**. You can add other sites that are fine too: `{random_site}, example.org`.
 
 **If → A variable** compares a value: whether it **is equal to**, **is not equal to**, is less or more than, or has something. **ADD STEP → If a variable is equal to** and **is not equal to** are shortcuts for it. To compare with another variable, write its name in braces as the value, such as `{other}`. Leave the value empty to check whether the variable has none. Two numbers are compared as numbers, anything else as text, ignoring capitals. Text is never less or more than something.
 

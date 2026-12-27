@@ -459,6 +459,37 @@ void LoopsTest::captchaContinue()
     QCOMPARE(asked, 2);  // once in each round, as the page was opened again
 }
 
+void LoopsTest::addressLists()
+{
+    const QStringList two = {"https://a.com/x,y", "http://b.org/"};
+    for (const char *text : {"https://a.com/x,y, http://b.org/", "https://a.com/x,y,http://b.org/", " https://a.com/x,y\nhttp://b.org/ ;", "https://a.com/x,y http://b.org/,"})
+        QCOMPARE(LoopStep::addressList(text), two);
+    QVERIFY(step("open_random", "").problem().contains("empty"));
+    QVERIFY(step("open_random", "https://a.com, b.org").problem().contains("b.org"));
+    QCOMPARE(step("open_random", "https://a.com/{x}, {y}").problem(), QString());
+    QCOMPARE(step("open_random", "https://a.com, https://b.org").describe(), QString("Open one of 2 addresses at random"));
+    const LoopStep back = LoopStep::fromJson(step("open_random", "https://a.com https://b.org").toJson());
+    QCOMPARE(back.type + back.text, QString("open_randomhttps://a.com https://b.org"));
+}
+
+// Opens each of them sooner or later, and the Ifs know which one it was.
+void LoopsTest::openRandom()
+{
+    const LoopStep random = step("open_random", "https://one.test/{round}, https://www.two.test/{round}");
+    LoopStep is = step("if", "other.test, {random_site}"), isNot = step("if", "{random_site}"), wrong = step("if", "three.test, four.test");
+    isNot.check = "not_site";
+    is.seconds = isNot.seconds = wrong.seconds = 0;
+    FakePhones::clear();
+    const Outcome o = run(*m_runner, loopOf({random, is, step("else"), step("end_if"), isNot, step("else"), step("end_if"),
+                                            wrong, step("else"), step("end_if")}, 12), "FAKE1", 90000);
+    QCOMPARE(o.results, QStringList({"done", "yes", "", "", "no", "", "", "no", "", ""}));
+    const QStringList opened = FakePhones::calls("FAKE1").filter("test/");
+    QCOMPARE(opened.size(), 12);
+    QVERIFY(!opened.filter("one.test/").isEmpty() && !opened.filter("two.test/").isEmpty());  // fails once in 2048 runs
+    QVERIFY(opened.last().endsWith("/12"));
+    QVERIFY(QStringList({"one.test", "two.test"}).contains(m_runner->variables("FAKE1").value("random_site")));
+}
+
 void LoopsTest::captchaStopped()
 {
     QString error;

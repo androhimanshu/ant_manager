@@ -46,6 +46,9 @@ struct LoopStep {
     // as m.example.com. The sites are separated by commas or spaces.
     static bool isSite(const QString &url, const QString &sites);
     static bool isWebsite(const QString &url);
+    static QString siteOf(const QString &url);  // "https://www.Example.com/a" -> "example.com". Empty if it isn't a site
+    // open_random: separated by spaces, or commas in front of the next one, as addresses can have commas.
+    static QStringList addressList(const QString &text);
     // Whether text such as "1, 4-6, every 10" includes the round.
     static bool isRound(int round, const QString &text, bool *valid = nullptr);
     // Whether the time is in text such as "09:00-17:30" or "22:00-06:00".

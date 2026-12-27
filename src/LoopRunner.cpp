@@ -450,6 +450,12 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return set(run, step, error);
     if (step.type == "open")
         return open(run, step, error);
+    if (step.type == "open_random") {
+        const auto d = m_manager->get(run.serial);
+        emit m_manager->logMessage("info", QString("%1: opens %2").arg(d ? d->title() : run.serial, step.text.left(200)));
+        setVariable(run, "random_site", LoopStep::siteOf(step.text));
+        return open(run, step, error);
+    }
     if (step.type == "tap")
         return touch(run, "tap", {{"text", step.text}, {"index", QString::number(step.index)}}, error);
     if (step.type == "tap_at")
@@ -882,13 +888,18 @@ LoopRunner::Result LoopRunner::set(Run &run, const LoopStep &step, QString *erro
         if (r != Result::Ok)
             return r;
     }
+    setVariable(run, name, value);
+    return Result::Ok;
+}
+
+void LoopRunner::setVariable(Run &run, const QString &name, const QString &value)
+{
     run.variables[name] = Variables::clean(value);
     {
         QMutexLocker l(&m_lock);
         m_variables[run.serial] = run.variables;
     }
     update(run, {});  // shows it
-    return Result::Ok;
 }
 
 LoopRunner::Result LoopRunner::condition(Run &run, const LoopStep &step, QString *error)
