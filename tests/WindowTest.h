@@ -64,6 +64,7 @@ private slots:
     void continueOnDashboard();
     void liveScreen();
     void liveVideo();
+    void severalScreens();
     void mainWindowFits();
     void newSteps();
     void runHistory();

@@ -9,6 +9,8 @@
 #include "ScreenVideo.h"
 #include "ui/RunHistoryDialog.h"
 #include "ui/ScreenPicker.h"
+#include "ui/LiveScreen.h"
+#include "ui/ScreensDialog.h"
 #include "ui/StepDelegate.h"
 #include "ui/StepList.h"
 #include "ui/Theme.h"
@@ -1052,8 +1054,139 @@ void WindowTest::liveVideo()
     QElapsedTimer t;
     t.start();
     dlg.close();
-    video.remove();
     QVERIFY(t.elapsed() < 1000);
+
+    // A phone that records but sends nothing is asked again soon, without pictures in between.
+    QFile silent(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE2.silent");
+    QVERIFY(silent.open(QIODevice::WriteOnly));
+    silent.close();
+    ScreenVideo again("FAKE2");
+    QSignalSpy pictures(&again, &ScreenVideo::pictureReady), ended(&again, &ScreenVideo::ended);
+    again.start();
+    QTRY_VERIFY_WITH_TIMEOUT(!pictures.isEmpty(), 6000);
+    QVERIFY(ended.isEmpty() && !silent.exists());
+    video.remove();
+}
+
+// The SCREENS window: which phones, how many, and whether they are live and can be touched.
+void WindowTest::severalScreens()
+{
+    // As many columns as make them the largest.
+    QCOMPARE(ScreensDialog::columnsFor(1, {1000, 700}), 1);
+    QCOMPARE(ScreensDialog::columnsFor(4, {1000, 700}), 4);
+    QCOMPARE(ScreensDialog::columnsFor(4, {500, 1400}), 2);
+    QCOMPARE(ScreensDialog::columnsFor(12, {1600, 900}), 6);
+
+    for (const char *serial : {"FAKE1", "FAKE2", "FAKE3", "FAKE4"})
+        QTRY_VERIFY_WITH_TIMEOUT(m_manager->get(serial) && m_manager->get(serial)->online(), 10000);
+    const auto open = [&] {
+        for (QPushButton *b : m_window->findChildren<QPushButton *>())
+            if (b->text() == "SCREENS")
+                b->click();
+        return m_window->findChild<ScreensDialog *>();
+    };
+    QPointer<ScreensDialog> dlg = open();
+    QVERIFY(dlg);
+    const auto screens = [&] { return dlg->findChildren<LiveScreen *>(); };
+    const auto box = [&](const QString &text) {
+        for (QCheckBox *b : dlg->findChildren<QCheckBox *>())
+            if (b->text() == text)
+                return b;
+        qFatal("There is no box %s", qPrintable(text));
+    };
+    const auto buttons = [&](const QString &text) {
+        QList<QPushButton *> found;
+        for (QPushButton *b : dlg->findChildren<QPushButton *>())
+            if (b->text() == text && b->isVisible())
+                found << b;
+        return found;
+    };
+    const auto says = [&](const QString &text) {
+        for (QLabel *l : dlg->findChildren<QLabel *>())
+            if (l->isVisible() && l->text() == text)
+                return true;
+        return false;
+    };
+    const auto allShown = [&] {
+        for (LiveScreen *s : screens())
+            if (s->screenSize().isEmpty() || !s->isVisible())
+                return false;
+        return true;
+    };
+
+    // All of them, and only to watch.
+    QTRY_COMPARE(screens().size(), 4);
+    QTRY_VERIFY_WITH_TIMEOUT(allShown(), 15000);
+    QVERIFY(says("4 phones") && buttons("NEXT").isEmpty() && buttons("BACK").isEmpty());
+    const QString shots = qEnvironmentVariable("ANT_SHOTS");
+    if (!shots.isEmpty())
+        dlg->grab().save(shots + "/screens.png");
+    FakePhones::clear();
+    const auto middle = [](LiveScreen *s) { return s->toWidget(QRect(300, 600, 1, 1)).center().toPoint(); };
+    QTest::mouseClick(screens()[1], Qt::LeftButton, {}, middle(screens()[1]));
+    QTest::qWait(400);
+    for (const char *serial : {"FAKE1", "FAKE2", "FAKE3", "FAKE4"})
+        QVERIFY(FakePhones::calls(serial).isEmpty());
+
+    // Touching reaches only the phone that was clicked.
+    box("Touch with the mouse")->setChecked(true);
+    QTRY_COMPARE(buttons("BACK").size(), 4);
+    QTest::qWait(100);
+    if (!shots.isEmpty())
+        dlg->grab().save(shots + "/screens-touch.png");
+    QTest::mouseClick(screens()[1], Qt::LeftButton, {}, middle(screens()[1]));
+    QTRY_COMPARE(FakePhones::calls("FAKE2").size(), 1);
+    QVERIFY2(FakePhones::calls("FAKE2")[0].contains("tap"), qPrintable(FakePhones::calls("FAKE2")[0]));
+    for (const char *serial : {"FAKE1", "FAKE3", "FAKE4"})
+        QVERIFY(FakePhones::calls(serial).isEmpty());
+
+    // How many at once: the others are a page further.
+    auto *atOnce = dlg->findChild<QSpinBox *>();
+    atOnce->setValue(3);
+    QCOMPARE(screens().size(), 3);
+    QVERIFY(says("Phones 1 to 3 of 4") && !buttons("PREVIOUS")[0]->isEnabled());
+    buttons("NEXT")[0]->click();
+    QCOMPARE(screens().size(), 1);
+    QVERIFY(says("Phone 4 of 4") && !buttons("NEXT")[0]->isEnabled());
+    buttons("PREVIOUS")[0]->click();
+
+    // Which ones. Those that stay are not started again.
+    auto *list = dlg->findChild<QListWidget *>();
+    QCOMPARE(list->count(), 4);
+    LiveScreen *first = screens()[0];
+    list->item(1)->setCheckState(Qt::Unchecked);
+    QCOMPARE(screens().size(), 3);
+    QVERIFY(screens().contains(first) && says("3 phones"));
+    buttons("NONE")[0]->click();
+    QVERIFY(screens().isEmpty() && says("Tick a phone on the left to see its screen."));
+    list->item(2)->setCheckState(Qt::Checked);
+    QCOMPARE(screens().size(), 1);
+
+    box("Live")->setChecked(false);
+    QCOMPARE(screens()[0]->speed(), QString("Paused"));
+    QTest::qWait(1200);
+    QVERIFY(says("Paused"));
+
+    // The choices are kept.
+    dlg->close();
+    QTRY_VERIFY(!dlg);
+    const Config saved = Config::load();
+    QCOMPARE(saved.screens.hidden, QStringList({"FAKE1", "FAKE2", "FAKE4"}));
+    QVERIFY(!saved.screens.live && saved.screens.touch && saved.screens.atOnce == 3);
+    dlg = open();
+    QCOMPARE(screens().size(), 1);
+    QVERIFY(!box("Live")->isChecked() && box("Touch with the mouse")->isChecked());
+    box("Live")->setChecked(true);
+    QTRY_VERIFY_WITH_TIMEOUT(allShown(), 15000);
+
+    // Closing with several of them running doesn't hold up the window.
+    buttons("ALL")[0]->click();
+    QTest::qWait(500);
+    QElapsedTimer t;
+    t.start();
+    delete dlg;
+    QVERIFY2(t.elapsed() < 1000, qPrintable(QString::number(t.elapsed())));
+    FakePhones::clear();
 }
 
 void WindowTest::mainWindowFits()

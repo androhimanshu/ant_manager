@@ -25,6 +25,7 @@ class QLineEdit;
 class QPushButton;
 class QTextBrowser;
 class QTimer;
+class ScreensDialog;
 class TouchDialog;
 
 class MainWindow : public QMainWindow
@@ -55,6 +56,7 @@ private:
     void runLoopOnPhones();
     // rounds: -1 = as saved. Returns false if it didn't start on every phone.
     bool startLoop(const QString &name, const QStringList &serials, int rounds = -1);
+    void openScreens();
     void openTouch(const QString &serial);
     void onTouch(const QJsonObject &r);
 
@@ -67,6 +69,7 @@ private:
     QPointer<IpHistoryDialog> m_ipHistory;
     QPointer<RunHistoryDialog> m_runHistory;
     QPointer<ScheduleDialog> m_schedule;
+    QPointer<ScreensDialog> m_screens;
     int m_requests = 0;
 
     QTimer *m_timer;

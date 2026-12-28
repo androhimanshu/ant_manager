@@ -12,6 +12,7 @@
 #include "RunHistoryDialog.h"
 #include "RunLoopDialog.h"
 #include "ScheduleDialog.h"
+#include "ScreensDialog.h"
 #include "SettingsDialog.h"
 #include "Theme.h"
 #include "TouchDialog.h"
@@ -232,7 +233,10 @@ void MainWindow::build()
         for (const Device &d : m_manager->snapshot())
             m_runner->stop(d.serial);
     });
-    for (QPushButton *b : {run, m_stopLoops}) {
+    auto *screens = new QPushButton("SCREENS");
+    screens->setToolTip("Show the live screens of several phones next to each other");
+    connect(screens, &QPushButton::clicked, this, &MainWindow::openScreens);
+    for (QPushButton *b : {run, m_stopLoops, screens}) {
         b->setCursor(Qt::PointingHandCursor);
         ml->addWidget(b);
     }
@@ -451,6 +455,22 @@ void MainWindow::openLoops(const QString &serial)
     m_loops->show();
     m_loops->raise();
     m_loops->activateWindow();
+}
+
+void MainWindow::openScreens()
+{
+    if (!m_screens) {
+        m_screens = new ScreensDialog(m_manager, m_cfg.screens, this);
+        m_screens->setAttribute(Qt::WA_DeleteOnClose);
+        connect(m_screens, &ScreensDialog::changed, this, [this](const Config::Screens &config) {
+            m_cfg.screens = config;
+            m_cfg.save();
+        });
+        connect(m_screens, &ScreensDialog::touchRequested, this, &MainWindow::openTouch);
+    }
+    m_screens->show();
+    m_screens->raise();
+    m_screens->activateWindow();
 }
 
 void MainWindow::openTouch(const QString &serial)

@@ -188,7 +188,9 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/NetworkView.*` | Network map: layout, laptop, wires |
 | `src/ui/PhoneModule.*` | One phone's box |
 | `src/ui/Widgets.*` | Phone icon, IP display, panel background |
+| `src/ui/LiveScreen.*` | The live screen of one phone: plays the video, or asks for pictures, and decides how to touch |
 | `src/ui/TouchDialog.*` | Touch control window, with the live screen |
+| `src/ui/ScreensDialog.*` | SCREENS window: the live screens of several phones |
 | `src/ScreenVideo.*` | The live screen as a video. Decodes it with FFmpeg's libavcodec on a thread of its own |
 | `src/ui/LoopsDialog.*` | Loops window |
 | `src/ui/RunLoopDialog.*` | Chooses a loop and the phones to run it on |

@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QString>
+#include <QStringList>
 
 // Settings in ~/.config/ant_manager/config.json
 struct Config {
@@ -17,6 +18,13 @@ struct Config {
     bool autostartServer = true;
     bool liveTouch = true;           // the mouse touches the phone in the live screen
     bool dragSteps = true;           // to rearrange them in the LOOPS window
+
+    // The SCREENS window.
+    struct Screens {
+        bool live = true, touch = false;  // touch: with the mouse
+        int atOnce = 4;                   // phones
+        QStringList hidden;               // serial numbers of those not shown, so that new phones are
+    } screens;
 
     // Messages to people's own phones: see Notifier.
     struct Notify {

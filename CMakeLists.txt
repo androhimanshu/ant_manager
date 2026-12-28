@@ -45,6 +45,8 @@ add_executable(ant-manager
   src/ui/PhoneChooser.h src/ui/PhoneChooser.cpp
   src/ui/NetworkView.h src/ui/NetworkView.cpp
   src/ui/SettingsDialog.h src/ui/SettingsDialog.cpp
+  src/ui/LiveScreen.h src/ui/LiveScreen.cpp
+  src/ui/ScreensDialog.h src/ui/ScreensDialog.cpp
   src/ui/TouchDialog.h src/ui/TouchDialog.cpp
   src/ui/LoopsDialog.h src/ui/LoopsDialog.cpp
   src/ui/BlockPicker.h src/ui/BlockPicker.cpp

@@ -21,6 +21,7 @@ if [ "$1 $2" = "exec-out screencap" ]; then
   exit
 fi
 case "$1 $2" in "exec-out screenrecord "*)
+  [ -e "$ANT_FAKE_DIR/$serial.silent" ] && { rm "$ANT_FAKE_DIR/$serial.silent"; exec sleep 60; }  # once
   [ -e "$ANT_FAKE_DIR/$serial.video" ] && exec python3 -I "$here/../video.py"
   exit 1 ;;  # as with the screen turned off
 esac

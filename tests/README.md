@@ -15,7 +15,7 @@ This builds the tests into `build/tests` and runs them, in about six minutes onc
 | `loops` | Running loops: opening pages, If and Else, failing steps, comparing variables, tapping areas and by ID, waiting for an ID, keeping the screen on, reading from the page, pop-ups, waiting for a person at a CAPTCHA, the battery, the run history, rerunning, running other loops, switching and closing tabs, sounds, several phones |
 | `schedule` | Starting loops at set times, and the SCHEDULE window |
 | `notifier` | Phone notifications, sent to a server of the test instead of ntfy.sh |
-| `window` | The LOOPS window: undoing, picking from the screen, dragging and its animation, duplicating, keys, choosing steps in ADD STEP, and the marks of a running loop. Also the live screen in the TOUCH window |
+| `window` | The LOOPS window: undoing, picking from the screen, dragging and its animation, duplicating, keys, choosing steps in ADD STEP, and the marks of a running loop. Also the live screen in the TOUCH window, and the SCREENS window |
 
 To run one suite, or one test of it:
 

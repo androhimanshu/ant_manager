@@ -9,6 +9,7 @@
 - [Public IP](#public-ip)
 - [Open page](#open-page)
 - [Touch control](#touch-control)
+- [Several live screens](#several-live-screens)
 - [Loops](#loops)
 - [Sounds](#sounds)
 - [Phone notifications](#phone-notifications)
@@ -96,7 +97,7 @@ The header shows how many phones are online and in airplane mode, the server add
 
 **ON**, **OFF**, **TOGGLE** and **CYCLE** act on every online phone at the same time, without asking for confirmation. TOGGLE flips each phone separately, so phones in different states stay different.
 
-**RUN LOOP** starts a [loop](#loops) on several phones at once, and **STOP LOOPS** stops all running ones.
+**RUN LOOP** starts a [loop](#loops) on several phones at once, and **STOP LOOPS** stops all running ones. **SCREENS** shows the [live screens of several phones](#several-live-screens).
 
 This bar also has a box for adding a [Wi-Fi phone](#wi-fi-phones), a **RESCAN** button that looks for phones immediately, and the **Beep** switch.
 
@@ -228,6 +229,25 @@ The list is read again about a second after each tap, swipe or typed text. If th
 A row without a name, or with the same name as another row, is tapped at the position in the list. It must be on screen.
 
 The log shows what was tapped, but never the text you typed. Airplane mode and touch commands for the same phone wait for each other.
+
+## Several live screens
+
+**SCREENS**, in the bar for all phones, shows the live screens of several phones next to each other, for example to watch loops run. Above each screen are the phone's name and what its loop is doing.
+
+| Control | What it does |
+|---|---|
+| Live | Turns all the screens on or off |
+| Touch with the mouse | Clicks, drags and the wheel then work on each picture, as in the [live screen](#live-screen), and each phone gets **BACK**, **HOME** and **WAKE**. It is off at first, so that a stray click doesn't disturb a loop. |
+| Phones at once | How many phones to show at a time, 1 to 12 |
+| The list of phones | Tick those to show. **ALL** and **NONE** tick or untick every phone that is online. |
+| PREVIOUS, NEXT | The other phones, if you ticked more than are shown at once |
+| TOUCH | Opens [touch control](#touch-control) for that phone |
+
+- Ant Manager remembers your choices. A phone that it hasn't seen before is ticked.
+- Phones that go offline disappear, and come back once they are online again.
+- **The more phones, the smaller the videos,** so that the computer keeps up: up to 60 pictures a second for one or two phones, 30 for three to six, and 20 for more. If it is still slow, show fewer at once.
+- The checkboxes here don't change those in the TOUCH window.
+- If a screen stays frozen although the phone is in use, untick **Live** and tick it again. Some phones can stop sending video when two recordings of them start at the same moment.
 
 ## Loops
 
@@ -650,6 +670,7 @@ Ant Manager can send a message to your own phone, wherever it is, when a loop ne
 | Keep a picture of the screen when a loop fails | `failure_pictures` | `true` | For the [run history](#run-history) |
 | Phone notifications | `notify` | off | See [Phone notifications](#phone-notifications) |
 | Touch with the mouse, in the [live screen](#live-screen) | `live_touch` | `true` | |
+| Choices in the [SCREENS](#several-live-screens) window | `screens` | 4 at once, live, no touching | `hidden` has the serial numbers of the phones you unticked |
 | Start the API server on launch | `autostart_server` | `true` | Applies to the dashboard only |
 
 Changes apply when you press Save. If the address, port or key changed, a running server restarts.
@@ -676,6 +697,12 @@ Settings are stored in `~/.config/ant_manager/config.json`:
     },
     "poll_interval": 4,
     "port": 8765,
+    "screens": {
+        "at_once": 4,
+        "hidden": [],
+        "live": true,
+        "touch": false
+    },
     "sound": true,
     "sound_volume": 100,
     "sounds": {}

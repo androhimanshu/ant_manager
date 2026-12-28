@@ -14,16 +14,19 @@ extern "C" {
 }
 #endif
 
-static constexpr int kLongSide = 1600;        // of the video, in pixels
-static constexpr int kBitRate = 8000000;
+static constexpr int kBitRate = 8000000, kMinBitRate = 2000000;  // for the largest video, and for small ones
 static constexpr int kSeconds = 180;          // older Androids can't record for longer at once
-static constexpr int kFrameMs = 16;           // at most this often on average, as monitors show about 60 a second
 static constexpr int kQuietMs = 15;           // then the last picture is complete
-static constexpr int kStartMs = 6000;         // to the first picture
+static constexpr int kSizeMs = 6000;          // until the phone tells its size
+static constexpr int kStartMs = 2500;         // from there to the first picture. Usually it takes 0.3 s
+static constexpr int kSilent = 3;             // times in a row, then it has failed
 // Tells when the phone is turned. The first line is there at once.
 static const QString kSizeCommand = "while dumpsys window displays | grep -m1 -o 'cur=[0-9]*x[0-9]*'; do sleep 1; done";
 
-ScreenVideo::ScreenVideo(const QString &serial, QObject *parent) : QThread(parent), m_serial(serial) {}
+ScreenVideo::ScreenVideo(const QString &serial, int longSide, int perSecond, QObject *parent)
+    : QThread(parent), m_serial(serial), m_longSide(longSide), m_perSecond(qMax(1, perSecond))
+{
+}
 
 ScreenVideo::~ScreenVideo()
 {
@@ -31,9 +34,9 @@ ScreenVideo::~ScreenVideo()
     wait();
 }
 
-QSize ScreenVideo::videoSize(QSize s)
+QSize ScreenVideo::videoSize(QSize s, int longSide)
 {
-    const double scale = qMin(1.0, double(kLongSide) / qMax(1, qMax(s.width(), s.height())));
+    const double scale = qMin(1.0, double(longSide) / qMax(1, qMax(s.width(), s.height())));
     // Encoders want whole blocks.
     const auto side = [&](int n) { return qMax(16, qRound(n * scale / 16) * 16); };
     return {side(s.width()), side(s.height())};
@@ -63,9 +66,12 @@ void ScreenVideo::show(const QImage &picture, QSize screen)
 void ScreenVideo::run()
 {
     QString error;
+    int silent = 0;
     while (!m_stop) {
         const End end = play(&error);
-        if (end == End::Failed)
+        // Now and then a phone sends nothing, mostly while another recording of it starts. The next try works.
+        silent = end == End::Silent ? silent + 1 : 0;
+        if (end == End::Failed || silent == kSilent)
             break;
         error.clear();
     }
@@ -116,13 +122,13 @@ static void toRgb(const uint8_t *__restrict y, const int *__restrict u, const in
 class Decoder
 {
 public:
-    Decoder()
+    explicit Decoder(int threads)
     {
         const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
         m_context = avcodec_alloc_context3(codec);
         m_context->flags |= AV_CODEC_FLAG_LOW_DELAY;
         m_context->thread_type = FF_THREAD_SLICE;  // threads for whole pictures would delay them
-        m_context->thread_count = 2;
+        m_context->thread_count = threads;
         m_ok = avcodec_open2(m_context, codec, nullptr) == 0;
         m_parser = av_parser_init(AV_CODEC_ID_H264);
         m_packet = av_packet_alloc();
@@ -240,7 +246,7 @@ ScreenVideo::End ScreenVideo::play(QString *error)
     turned.start(Adb::path(), {"-s", m_serial, "shell", kSizeCommand});
     QByteArray text;
     QSize screen;
-    while (!m_stop && screen.isEmpty() && turned.state() != QProcess::NotRunning && started.elapsed() < kStartMs) {
+    while (!m_stop && screen.isEmpty() && turned.state() != QProcess::NotRunning && started.elapsed() < kSizeMs) {
         turned.waitForReadyRead(50);
         text += turned.readAllStandardOutput();
         screen = sizeIn(text);
@@ -251,12 +257,14 @@ ScreenVideo::End ScreenVideo::play(QString *error)
         return m_stop ? End::Stopped : End::Failed;
     }
 
-    const QSize size = videoSize(screen);
+    const QSize size = videoSize(screen, m_longSide);
+    const double part = double(m_longSide) / kLongSide;
+    const int bitRate = qMax(kMinBitRate, int(kBitRate * part * part)), frameMs = 1000 / m_perSecond;
     QProcess video;
     video.start(Adb::path(), {"-s", m_serial, "exec-out",
                               QString("screenrecord --output-format=h264 --size %1x%2 --bit-rate %3 --time-limit %4 -")
-                                  .arg(size.width()).arg(size.height()).arg(kBitRate).arg(kSeconds)});
-    Decoder decoder;
+                                  .arg(size.width()).arg(size.height()).arg(bitRate).arg(kSeconds)});
+    Decoder decoder(m_longSide < kLongSide ? 1 : 2);  // with several videos, the processor has enough to do
     QElapsedTimer clock, quiet;
     clock.start();
     quiet.start();
@@ -275,7 +283,7 @@ ScreenVideo::End ScreenVideo::play(QString *error)
             decoder.complete();
         }
         if (decoder.hasPicture() && clock.elapsed() >= next) {
-            next = qMax(next + kFrameMs, clock.elapsed() - kFrameMs);
+            next = qMax(next + frameMs, clock.elapsed() - frameMs);
             const QImage picture = decoder.picture();
             if (!picture.isNull()) {
                 any = true;
@@ -293,7 +301,7 @@ ScreenVideo::End ScreenVideo::play(QString *error)
     }
     if (!any && !m_stop) {
         *error = decoder.isOk() ? "the phone sent no video" : "the video can't be read";
-        end = End::Failed;
+        end = decoder.isOk() && video.state() != QProcess::NotRunning ? End::Silent : End::Failed;
     }
     stop(video);
     stop(turned);

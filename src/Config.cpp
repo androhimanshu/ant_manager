@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
@@ -34,6 +35,12 @@ Config Config::load()
     c.autostartServer = o.value("autostart_server").toBool(c.autostartServer);
     c.liveTouch = o.value("live_touch").toBool(c.liveTouch);
     c.dragSteps = o.value("drag_steps").toBool(c.dragSteps);
+    const QJsonObject v = o.value("screens").toObject();
+    c.screens.live = v.value("live").toBool(c.screens.live);
+    c.screens.touch = v.value("touch").toBool(c.screens.touch);
+    c.screens.atOnce = v.value("at_once").toInt(c.screens.atOnce);
+    for (const QJsonValue &serial : v.value("hidden").toArray())
+        c.screens.hidden << serial.toString();
     const QJsonObject n = o.value("notify").toObject();
     c.notify.on = n.value("on").toBool(c.notify.on);
     c.notify.server = n.value("server").toString(c.notify.server);
@@ -56,12 +63,14 @@ bool Config::save() const
         chosen[it.key()] = it.value();
     const QJsonObject n{{"on", notify.on}, {"server", notify.server}, {"topic", notify.topic}, {"failed", notify.failed},
                         {"person", notify.person}, {"finished", notify.finished}, {"reason", notify.reason}};
+    const QJsonObject v{{"live", screens.live}, {"touch", screens.touch}, {"at_once", screens.atOnce},
+                        {"hidden", QJsonArray::fromStringList(screens.hidden)}};
     const QJsonObject o{{"host", host},           {"port", port},
                         {"api_key", apiKey},      {"cycle_delay", cycleDelay},
                         {"poll_interval", pollInterval}, {"sound", sound},
                         {"autostart_server", autostartServer}, {"drag_steps", dragSteps}, {"live_touch", liveTouch},
                         {"failure_pictures", failurePictures}, {"sound_volume", soundVolume}, {"sounds", chosen},
-                        {"notify", n}};
+                        {"notify", n}, {"screens", v}};
     f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);  // it has the API key and the topic
     f.write(QJsonDocument(o).toJson());
     return true;
