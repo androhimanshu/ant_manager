@@ -227,6 +227,7 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 | Switch to a tab | Shows another open tab, found by a part of its address or title, or by its number in the tab overview. **PICK FROM OPEN TABS** lists those of the phone that you choose there. |
 | Close a tab | Closes an open tab, found like the one to switch to. See below. |
 | Close the open tab | Closes the tab that the phone shows at that moment. It is **Close a tab** with **Find by** set to **The open tab**. |
+| Give the open tab an ID | Gives the tab that the phone shows an ID of your own, for example after a tap opened it. See **Tab ID** below. |
 | Set a variable | Keeps a value for other steps. See [Variables](#variables). |
 | Store IP | Adds the phone's public IP to the [IP history](#ip-history) |
 | Wait for the battery | Waits until the phone's battery has reached a level, for up to 6 hours |
@@ -289,6 +290,9 @@ To switch by position, set **Find by** to **Its number**: 1 is the first tab in 
 
 - An address with a tab ID opens in a tab of its own. Without one, each address replaces the one before in the loop's tab.
 - To switch to the tab or close it, set **Find by** to **The ID you gave it**. It is still the same tab when its page, title or place changes.
+- **Give the open tab an ID** does the same for a tab that is already open, such as one that a tap opened. Wait for its page first, with **Wait for a page**, or the tab before could get the ID. Giving an ID again moves it to the new tab.
+- It doesn't protect the loop's own tab: the next **Open an address** without a tab ID still uses that. Fill in **Tab ID** in the step that opens it instead.
+- **If a tab ID is open** checks for the tab first, for example to open it only when it isn't there.
 - Opening another address with the same ID uses the same tab again, if it is still open.
 - Capitals don't matter, and variables work: with `page {round}`, every round has its own tab. Close those, or they add up.
 - Each phone has its own IDs. All loops share them, and Ant Manager forgets them when it closes. The tabs then stay open. It also can't know if you clear Chromium's data: restart it then.
@@ -336,6 +340,8 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | The round is | It is one of the rounds, such as `1`, `4-6` or `every 10`. Separate several with commas. |
 | The time is | This computer's clock is in the range, such as `09:00-17:30` or `22:00-06:00`. The end isn't included. |
 | A command succeeds | A [command](#commands) ends with exit code 0 |
+| A tab ID is open | A step gave a tab this ID, and that tab is still open. It answers at once. |
+| A tab ID isn't open | No tab has this ID, or it was closed. If Chromium doesn't answer, both of these are no. |
 | The battery is below | The phone's battery has less than this percentage. If the level is unknown, the answer is no. |
 | A CAPTCHA appears | One that Ant Manager recognizes is on the screen and not completed yet. See below. |
 | A variable | A [variable](#variables) compares to a value in the way you choose, such as **is at least** `5` |

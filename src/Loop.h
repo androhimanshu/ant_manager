@@ -12,10 +12,10 @@
 // One instruction of a loop. Only the fields that its type uses matter.
 struct LoopStep {
     // open, tap, tap_at, tap_area, tap_element, swipe, type, key, wait, wait_page, wait_text, command, sound, set, store_ip, tab, rerun, loop,
-    // wait_battery, wait_captcha, stop, if, else, end_if
+    // wait_battery, wait_captcha, stop, if, else, end_if, name_tab (gives the open tab an id)
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, element, not_element, front, failed, round, time, command,
-    // variable, battery, captcha
+    // variable, battery, captcha, tab, not_tab: whether the tab with the id is open
     static const QStringList kChecks;
     // text, add, list, command, page: where set gets the value from
     static const QStringList kSources;
@@ -58,7 +58,7 @@ struct LoopStep {
     static bool isTime(const QTime &time, const QString &text, bool *valid = nullptr);
     // What an if has: some checks have no text, or an answer without waiting.
     bool checkHasText() const { return check != "front" && check != "failed" && check != "captcha" && !check.endsWith("element"); }
-    bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable" && check != "battery"; }
+    bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable" && check != "battery" && !check.endsWith("tab"); }
     // set: reads its value from the page. The text is what is in front of it there.
     bool isRead() const { return type == "set" && from == "page"; }
     // Is about the element with an id.
@@ -74,7 +74,9 @@ struct LoopStep {
     bool isTab() const { return type == "tab" || type == "close_tab"; }
     bool isTabNumber() const { return isTab() && from == "number"; }
     bool isOpenTab() const { return type == "close_tab" && from == "current"; }  // the one that is shown
-    bool isTabId() const { return isTab() && from == "id"; }  // the text is the id
+    bool isTabId() const { return isTab() && from == "id"; }
+    // The text is the id of a tab.
+    bool hasTabId() const { return isTabId() || type == "name_tab" || (type == "if" && check.endsWith("tab")); }
     bool isTabText() const { return isTab() && !isTabNumber() && !isOpenTab(); }  // or an id
     bool isCommand() const
     {

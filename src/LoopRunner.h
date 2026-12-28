@@ -73,6 +73,8 @@ private:
     // after the loop, so that other loops and tests of single steps find them too.
     int tabOf(const QString &serial, const QString &id) const;
     void setTab(const QString &serial, const QString &id, int tab);
+    int openTab(Run &run, QString *error);  // the one that is shown, -1 = none
+    Result nameTab(Run &run, const LoopStep &step, QString *error);
     Result storeIp(Run &run, QString *error);
     // What the page shows after the text of the step, or to the right of it.
     Result readPage(Run &run, const LoopStep &step, QString *error, QString *value);

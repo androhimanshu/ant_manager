@@ -337,6 +337,32 @@ void LoopsTest::tabsWithIds()
     QVERIFY2(gone.doing.contains("no longer open"), qPrintable(gone.doing));
 }
 
+void LoopsTest::nameOpenTab()
+{
+    auto ifTab = [](const QString &check, const QString &id) {
+        LoopStep s = step("if", id);
+        s.check = check;
+        return s;
+    };
+    LoopStep back = step("tab", "found"), close = step("close_tab", "found");
+    back.from = close.from = "id";
+    // Tab B stands for one that a tap opened.
+    const Outcome o = run(*m_runner, loopOf({step("open", kPage), ifTab("tab", "found"), step("end_if"),
+                                             step("tab", "b.org"), step("name_tab", "Found"), step("open", kPage),
+                                             ifTab("tab", "found"), back, set("t", "{title}"), close, step("end_if"),
+                                             ifTab("not_tab", "found"), step("end_if"), ifTab("tab", "found"), step("end_if")}));
+    QCOMPARE(o.error, QString());
+    QCOMPARE(o.results, QStringList({"done", "no", "", "done", "done", "done", "yes", "done", "done", "done", "", "yes", "", "no", ""}));
+    QCOMPARE(o.variables["t"], QString("Tab B"));
+    QCOMPARE(FakePhones::calls("FAKE1").filter("close_tab"), QStringList("close_tab id=9"));
+
+    // Closed without its id, by the loop or by a person.
+    LoopStep open = step("close_tab");
+    open.from = "current";
+    QCOMPARE(run(*m_runner, loopOf({step("tab", "a.com"), step("name_tab", "gone"), open, ifTab("not_tab", "gone"), step("end_if")})).results,
+             QStringList({"done", "done", "done", "yes", ""}));
+}
+
 // Or every round would leave another tab.
 void LoopsTest::openGoesBackToItsTab()
 {

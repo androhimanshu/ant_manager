@@ -190,12 +190,17 @@ class Phone:
             {"type": "wait_page", "text": first, "seconds": 10},
             by_id("close_tab", "second"),
             {"type": "wait_page", "text": first, "seconds": 5},  # still the open one
-            by_id("close_tab", "first"),
+            {"type": "name_tab", "text": "again"},  # another ID for the open one
+            by_id("close_tab", "again"),
+            {"type": "if", "check": "tab", "text": "first"},
+            {"type": "else"},
+            {"type": "end_if"},
         ])
         before = {t["id"] for t in self.open_tabs() if ":8123/" not in t["url"]}
         rounds, doing = self.run("Tab IDs", 2)
         if self.finished("Tabs with IDs", rounds, doing):
             now = self.open_tabs()
+            self.check("their IDs are gone", all(r[9] == "no" for r in rounds), rounds)
             self.check("both are closed", all(t["url"] not in (first, second) for t in now), len(now))
             self.check("the others are still open", before <= {t["id"] for t in now}, len(now))
 

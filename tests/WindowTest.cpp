@@ -598,6 +598,12 @@ void WindowTest::tabId()
     QVERIFY(!button("PICK FROM OPEN TABS")->isVisible());
     QTest::keyClicks(field("news"), "mail");
     QCOMPARE(m_steps->item(1)->text(), QString("Close the tab with ID \"mail\""));
+    add("Give the open tab an ID");
+    QTest::keyClicks(field("news"), "found");
+    QCOMPARE(m_steps->item(2)->text(), QString("Give the open tab the ID \"found\""));
+    add("If a tab ID is open");
+    QTest::keyClicks(field("news"), "found");
+    QVERIFY2(m_steps->item(3)->text().contains("If the tab with ID \"found\" is open"), qPrintable(m_steps->item(3)->text()));
 }
 
 void WindowTest::ifId()

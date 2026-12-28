@@ -482,6 +482,8 @@ LoopRunner::Result LoopRunner::runStep(Run &run, const LoopStep &original, QStri
         return command(run, step, error);
     if (step.type == "loop")
         return runLoop(run, step, error);
+    if (step.type == "name_tab")
+        return nameTab(run, step, error);
     if (step.isTab())
         return switchTab(run, step, error);
     if (step.type == "wait_battery")
@@ -621,6 +623,27 @@ void LoopRunner::setTab(const QString &serial, const QString &id, int tab)
         m_tabs[serial][id.trimmed().toLower()] = tab;
 }
 
+// Asks now, as the page that was reported last can be of the tab before.
+int LoopRunner::openTab(Run &run, QString *error)
+{
+    int status = 0;
+    const QJsonObject r = m_manager->touch(run.serial, "tabs", {}, "loop", &status);
+    for (const auto &t : r.value("tabs").toArray())
+        if (t.toObject().value("current").toBool())
+            return t.toObject().value("id").toInt(-1);
+    *error = r.value("ok").toBool() ? QString("no tab is open") : r.value("error").toString();
+    return -1;
+}
+
+LoopRunner::Result LoopRunner::nameTab(Run &run, const LoopStep &step, QString *error)
+{
+    const int tab = openTab(run, error);
+    if (tab < 0)
+        return Result::Failed;
+    setTab(run.serial, step.text, tab);
+    return Result::Ok;
+}
+
 LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString *error)
 {
     QHash<QString, QString> params{{"number", QString::number(step.index)}};
@@ -635,20 +658,11 @@ LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString
         }
         params = {{"id", QString::number(tab)}};
     }
-    if (step.isOpenTab()) {  // asked now, as the page that was reported last can be of the tab before
-        const QJsonObject r = m_manager->touch(run.serial, "tabs", {}, "loop", &status);
-        if (!r.value("ok").toBool()) {
-            *error = r.value("error").toString();
+    if (step.isOpenTab()) {
+        const int tab = openTab(run, error);
+        if (tab < 0)
             return Result::Failed;
-        }
-        params.clear();
-        for (const auto &t : r.value("tabs").toArray())
-            if (t.toObject().value("current").toBool())
-                params = {{"id", QString::number(t.toObject().value("id").toInt())}};
-        if (params.isEmpty()) {
-            *error = "no tab is open";
-            return Result::Failed;
-        }
+        params = {{"id", QString::number(tab)}};
     }
     const QJsonObject r = m_manager->touch(run.serial, step.type, params, "loop", &status);
     if (!r.value("ok").toBool()) {
@@ -960,6 +974,21 @@ LoopRunner::Result LoopRunner::condition(Run &run, const LoopStep &step, QString
     if (step.check == "battery") {
         const auto d = m_manager->get(run.serial);
         return answer(d && d->battery >= 0 && d->battery < LoopStep::toPercent(step.text));
+    }
+    if (step.check.endsWith("tab")) {
+        const int tab = tabOf(run.serial, step.text);
+        bool open = false;
+        if (tab >= 0) {
+            int status = 0;
+            const QJsonObject r = m_manager->touch(run.serial, "tabs", {}, "loop", &status);
+            if (!r.value("ok").toBool()) {  // says nothing about the tab
+                *error = r.value("error").toString();
+                return Result::Failed;
+            }
+            for (const auto &t : r.value("tabs").toArray())
+                open |= t.toObject().value("id").toInt(-1) == tab;
+        }
+        return answer(open == (step.check == "tab"));
     }
     if (step.check == "variable")
         return answer(Variables::compare(values(run).value(step.name.toLower()), step.compare, step.text));

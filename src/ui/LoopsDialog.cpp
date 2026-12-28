@@ -52,7 +52,7 @@ static const struct { const char *type, *name; } kTypeNames[] = {
     {"wait_text", "Wait for text"},   {"command", "Run a command"},
     {"sound", "Play a sound"},        {"set", "Set a variable"},
     {"store_ip", "Store IP"},         {"tab", "Switch to a tab"},
-    {"close_tab", "Close a tab"},
+    {"close_tab", "Close a tab"},      {"name_tab", "Give the open tab an ID"},
     {"rerun", "Rerun the loop"},       {"loop", "Run another loop"},
     {"wait_battery", "Wait for the battery"}, {"wait_captcha", "Wait for a person at a CAPTCHA"}, {"stop", "Stop the loop"},
 };
@@ -258,6 +258,7 @@ QWidget *LoopsDialog::buildSteps()
     menu->addAction("If an element ID appears", this, [this] { addStep("if_element"); });
     menu->addAction("If a variable is equal to", this, [this] { addStep("if_equal"); });
     menu->addAction("If a variable is not equal to", this, [this] { addStep("if_not_equal"); });
+    menu->addAction("If a tab ID is open", this, [this] { addStep("if_tab"); });
     menu->addAction("If the battery is low", this, [this] { addStep("if_battery"); });
     menu->addAction("If a CAPTCHA appears", this, [this] { addStep("if_captcha"); });
     add->setMenu(menu);
@@ -315,6 +316,8 @@ QWidget *LoopsDialog::buildStepForm()
         {"A variable", "variable"},
         {"The battery is below", "battery"},
         {"A CAPTCHA appears", "captcha"},
+        {"A tab ID is open", "tab"},
+        {"A tab ID isn't open", "not_tab"},
     };
     for (const auto &[name, check] : checks)
         m_check->addItem(name, check);
@@ -891,6 +894,8 @@ void LoopsDialog::addStep(const QString &kind)
         s.check = "element";
         s.seconds = 10;
     }
+    if (kind == "if_tab")
+        s.check = "tab";
     if (kind == "if_battery") {
         s.check = "battery";
         s.text = "20";
@@ -1071,7 +1076,7 @@ void LoopsDialog::showStep()
     const QString t = any ? s.type : QString();
     const bool tab = any && s.isTab();
     const bool text = t.startsWith("open") || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
-                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || (any && s.isTabText());
+                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || t == "name_tab" || (any && s.isTabText());
     const bool compares = t == "if" && s.check == "variable";
     m_form->setRowVisible(m_label, any && t != "else" && t != "end_if");
     m_form->setRowVisible(m_type, any && !s.isBlock());
@@ -1138,10 +1143,11 @@ void LoopsDialog::labelText(const LoopStep &s)
         example = "example.com, example.org";
         tip = "One or more sites, separated by commas. Parts such as m.example.com are included.\n"
               "{random_site} is the site that Open a random address chose.";
-    } else if (s.isTabId()) {
+    } else if (s.hasTabId()) {
         label = "Tab ID";
         example = "news";
-        tip = "The Tab ID of the Open an address step that opened it";
+        tip = s.type == "name_tab" ? "Other steps can then switch to the tab that is shown now, or close it, with this ID"
+                                   : "The Tab ID that a step gave the tab, such as Open an address";
     } else if (s.isTab()) {
         example = "example.com";
         tip = "A part of the address or title of the tab";

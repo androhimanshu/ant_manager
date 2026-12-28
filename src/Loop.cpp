@@ -15,10 +15,10 @@
 #include <QUrl>
 
 const QStringList LoopStep::kTypes = {"open", "open_random", "tap", "tap_at", "tap_area", "tap_element", "swipe", "type", "key", "wait", "wait_page", "wait_text",
-                                      "command", "sound", "set", "store_ip", "tab", "close_tab", "rerun", "loop",
+                                      "command", "sound", "set", "store_ip", "tab", "close_tab", "name_tab", "rerun", "loop",
                                       "wait_battery", "wait_captcha", "stop", "if", "else", "end_if"};
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text", "element", "not_element",
-                                       "front", "failed", "round", "time", "command", "variable", "battery", "captcha"};
+                                       "front", "failed", "round", "time", "command", "variable", "battery", "captcha", "tab", "not_tab"};
 const QStringList LoopStep::kSources = {"text", "add", "list", "command", "page"};
 const QStringList LoopStep::kTabBy = {"text", "number", "id", "current"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
@@ -161,6 +161,8 @@ QString LoopStep::defaultName(bool showTyped) const
         return "Close the open tab";
     if (isTabNumber())
         return QString(type == "tab" ? "Switch to tab %1" : "Close tab %1").arg(index);
+    if (type == "name_tab")
+        return "Give the open tab the ID " + q;
     if (isTabId())
         return (type == "tab" ? "Switch to the tab with ID " : "Close the tab with ID ") + q;
     if (isTab())
@@ -186,6 +188,8 @@ QString LoopStep::defaultName(bool showTyped) const
             return "If a CAPTCHA appears";
         if (check == "failed")
             return "If the step before failed";
+        if (check.endsWith("tab"))
+            return "If the tab with ID " + q + (check == "tab" ? " is open" : " is not open");
         if (check == "round")
             return "If the round is " + text;
         if (check == "battery")
@@ -285,7 +289,7 @@ QString LoopStep::problem(bool isExpanded) const
     }
     if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
         || (type == "if" && checkHasText()) || type == "command" || type == "set" || type == "wait_battery"
-        || isTabText()) {
+        || isTabText() || type == "name_tab") {
         const bool mayBeEmpty = (type == "if" && check == "variable") || (type == "set" && from == "text")
                                 || (type == "set" && from == "list" && isExpanded);
         if (mayBeEmpty)
@@ -329,6 +333,8 @@ QString LoopStep::problem(bool isExpanded) const
             if (siteOf(site).isEmpty())
                 return "\"" + site.left(60) + "\" does not look like example.com";
     }
+    if (hasTabId() && text.trimmed().size() > kMaxTabId)
+        return QString("the tab ID is longer than %1 characters").arg(kMaxTabId);
     if (isTab() && !kTabBy.contains(from))
         return "from must be one of " + kTabBy.join(", ");
     if (type == "tab" && from == "current")
@@ -372,7 +378,7 @@ QJsonObject LoopStep::toJson() const
     QJsonObject o{{"type", type}};
     if (type.startsWith("open") || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
         || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set" || type == "loop" || type == "wait_battery"
-        || isTabText())
+        || isTabText() || type == "name_tab")
         o["text"] = text;
     if (type.startsWith("open") && !tabId.trimmed().isEmpty())
         o["tab_id"] = tabId.trimmed();
