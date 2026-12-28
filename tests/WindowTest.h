@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 
+class BlockPicker;
 class LoopsDialog;
 class QListWidget;
 class PhoneScreen;
@@ -49,6 +50,8 @@ private slots:
     void pickTab();
     void closeOpenTab();
     void tabId();
+    void blockPicker();
+    void fitsTheScreen();
     void ifId();
     void pickArea();
     void pickPoint();
@@ -69,6 +72,7 @@ private:
     // Does this in the window that PICK FROM SCREEN opens, once it has the screen.
     void inPicker(const std::function<void(ScreenPicker *, PhoneScreen *)> &what);
     QPushButton *button(const QString &text) const;
+    BlockPicker *picker() const;  // opens it
     void add(const QString &name);
     void addExample();
     QString list() const;  // the first word of each step

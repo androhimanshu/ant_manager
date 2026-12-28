@@ -1,5 +1,6 @@
 #include "LoopsDialog.h"
 
+#include "BlockPicker.h"
 #include "../DeviceManager.h"
 #include "../LoopRunner.h"
 #include "PhoneChooser.h"
@@ -31,31 +32,19 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSaveFile>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QShortcut>
 #include <QSpinBox>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QVBoxLayout>
 
 using namespace Theme;
-
-static const struct { const char *type, *name; } kTypeNames[] = {
-    {"open", "Open an address"},       {"open_random", "Open a random address"},
-    {"tap", "Tap text"},
-    {"tap_element", "Tap an element by ID"}, {"tap_area", "Tap an area"},
-    {"tap_at", "Tap coordinates"},     {"swipe", "Swipe"},
-    {"type", "Type"},                  {"key", "Press a key"},
-    {"wait", "Wait"},                  {"wait_page", "Wait for a page"},
-    {"wait_text", "Wait for text"},   {"command", "Run a command"},
-    {"sound", "Play a sound"},        {"set", "Set a variable"},
-    {"store_ip", "Store IP"},         {"tab", "Switch to a tab"},
-    {"close_tab", "Close a tab"},      {"name_tab", "Give the open tab an ID"},
-    {"rerun", "Rerun the loop"},       {"loop", "Run another loop"},
-    {"wait_battery", "Wait for the battery"}, {"wait_captcha", "Wait for a person at a CAPTCHA"}, {"stop", "Stop the loop"},
-};
 
 static constexpr int kCaptchaSeconds = 300;  // how long a new step waits for a person
 static constexpr int kMaxUndo = 200;
@@ -73,7 +62,8 @@ LoopsDialog::LoopsDialog(DeviceManager *manager, LoopRunner *runner, QWidget *pa
     : QDialog(parent), m_manager(manager), m_runner(runner)
 {
     setWindowTitle("Loops");
-    resize(1080, 720);
+    const QSize room = screen()->availableSize();
+    resize(qMin(1240, room.width() - 40), qMin(800, room.height() - 60));
     auto *lay = new QVBoxLayout(this);
     lay->setContentsMargins(16, 16, 16, 16);
     lay->setSpacing(12);
@@ -82,10 +72,19 @@ LoopsDialog::LoopsDialog(DeviceManager *manager, LoopRunner *runner, QWidget *pa
     // Only the steps grow, so that the columns stay put when the form changes.
     QWidget *loops = buildLoops(), *steps = buildSteps(), *form = buildStepForm();
     loops->setFixedWidth(190);
-    form->setFixedWidth(290);
+    // It scrolls if the window is too low for all the fields.
+    auto *scroll = new QScrollArea;
+    scroll->setWidget(form);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setFixedWidth(300);
+    form->setObjectName("rack");
+    for (QComboBox *c : form->findChildren<QComboBox *>())
+        c->setMinimumWidth(80);  // or the longest entry makes the form wider than its column
     row->addWidget(loops);
     row->addWidget(steps, 1);
-    row->addWidget(form);
+    row->addWidget(scroll);
     lay->addLayout(row, 1);
     lay->addWidget(buildRunBar());
 
@@ -93,6 +92,8 @@ LoopsDialog::LoopsDialog(DeviceManager *manager, LoopRunner *runner, QWidget *pa
     m_clock->setInterval(500);
     connect(m_clock, &QTimer::timeout, this, &LoopsDialog::updateRun);
     connect(m_runner, &LoopRunner::changed, this, &LoopsDialog::updateRun);
+    for (QComboBox *c : findChildren<QComboBox *>())
+        c->setItemDelegate(new QStyledItemDelegate(c));  // or the style sheet can't give the rows more room
     // The text fields have an undo of their own, which would stop at the field.
     for (QLineEdit *e : findChildren<QLineEdit *>())
         e->installEventFilter(this);
@@ -194,7 +195,9 @@ QWidget *LoopsDialog::buildSteps()
     m_rounds->setRange(1, Loop::kMaxRounds);
     repeat->addWidget(m_rounds);
     m_forever = new QCheckBox("Until I stop it");
+    repeat->addSpacing(8);
     repeat->addWidget(m_forever);
+    repeat->addSpacing(16);
     repeat->addStretch();
     repeat->addWidget(new QLabel("Pause between"));
     m_pause = new QDoubleSpinBox;
@@ -226,7 +229,7 @@ QWidget *LoopsDialog::buildSteps()
     m_steps->setObjectName("steps");
     m_steps->setItemDelegate(new StepDelegate(m_steps));
     m_steps->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_empty = new QLabel("No steps yet.\nPress ADD STEP to choose the first one.");
+    m_empty = new QLabel("No steps yet.\nPress ADD STEP, or Insert, to choose the first one.");
     m_empty->setAlignment(Qt::AlignCenter);
     m_empty->setStyleSheet("color: " + LegendDim + ";");
     m_empty->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -235,33 +238,15 @@ QWidget *LoopsDialog::buildSteps()
     lay->addWidget(m_steps, 1);
 
     auto *row = new QHBoxLayout;
-    auto *add = button("ADD STEP", "Add a step below the selected one");
-    add->setObjectName("menu");
-    auto *menu = new QMenu(add);
-    menu->addAction("Tap something on the screen…", this, [this] {
-        if (phone().isEmpty() || !m_pick->isEnabled())
-            return message(phone().isEmpty() ? "Connect a phone first." : "A loop is running on every phone.", false);
-        addStep("tap");
-        if (!pickFromScreen())
-            goBack(&m_undo, &m_redo);
+    auto *add = button("ADD STEP", "Add a step below the selected one (Insert)");
+    add->setObjectName("add");
+    connect(add, &QPushButton::clicked, this, [this] {
+        auto *picker = new BlockPicker(this);
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        connect(picker, &BlockPicker::chosen, this, &LoopsDialog::addBlock);
+        picker->open();
     });
-    menu->addSeparator();
-    for (const auto &t : kTypeNames) {
-        menu->addAction(t.name, this, [this, type = QString(t.type)] { addStep(type); });
-        if (QString(t.type) == "close_tab")
-            menu->addAction("Close the open tab", this, [this] { addStep("close_open_tab"); });
-    }
-    menu->addSeparator();
-    menu->addAction("If / else", this, [this] { addStep("if"); });
-    menu->addAction("If the site is in a list", this, [this] { addStep("if_site"); });
-    menu->addAction("If the site is not in a list", this, [this] { addStep("if_not_site"); });
-    menu->addAction("If an element ID appears", this, [this] { addStep("if_element"); });
-    menu->addAction("If a variable is equal to", this, [this] { addStep("if_equal"); });
-    menu->addAction("If a variable is not equal to", this, [this] { addStep("if_not_equal"); });
-    menu->addAction("If a tab ID is open", this, [this] { addStep("if_tab"); });
-    menu->addAction("If the battery is low", this, [this] { addStep("if_battery"); });
-    menu->addAction("If a CAPTCHA appears", this, [this] { addStep("if_captcha"); });
-    add->setMenu(menu);
+    connect(new QShortcut(Qt::Key_Insert, m_steps, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, add, &QPushButton::click);
     m_duplicate = button("DUPLICATE", "Add a copy below (Ctrl+D). An If is copied with everything in it.");
     m_up = button("UP", "Move the step up (Alt+Up). You can also drag steps.");
     m_down = button("DOWN", "Move the step down (Alt+Down). You can also drag steps.");
@@ -290,13 +275,16 @@ QWidget *LoopsDialog::buildStepForm()
     lay->addWidget(makeLegend("Selected step", 10, LegendDim));
     m_form = new QFormLayout;
     m_form->setSpacing(10);
+    m_form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_label = new QLineEdit;
     m_label->setMaxLength(LoopStep::kMaxLabel);
     m_label->setToolTip("A name of your own for this step (F2). Leave it empty for the default name.");
     m_type = new QComboBox;
-    for (const auto &t : kTypeNames)
-        m_type->addItem(t.name, t.type);
+    for (const BlockPicker::Block &b : BlockPicker::blocks())
+        if (LoopStep::kTypes.contains(b.kind) && b.group != BlockPicker::If)
+            m_type->addItem(b.name, b.kind);
+    m_type->setMaxVisibleItems(12);
     m_check = new QComboBox;
     const std::pair<const char *, const char *> checks[] = {
         {"The site is in the list", "site"},
@@ -321,7 +309,7 @@ QWidget *LoopsDialog::buildStepForm()
     };
     for (const auto &[name, check] : checks)
         m_check->addItem(name, check);
-    m_check->setMaxVisibleItems(int(std::size(checks)));
+    m_check->setMaxVisibleItems(12);
     m_variable = new QLineEdit;
     m_variable->setMaxLength(30);
     m_variable->setPlaceholderText("count");
@@ -851,6 +839,7 @@ void LoopsDialog::refreshStepList()
         item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);  // only between them
         item->setData(StepDelegate::DepthRole, blocks[i].depth);
         item->setData(StepDelegate::BlockRole, s.isBlock());
+        item->setData(StepDelegate::GroupRole, s.type == "else" || s.type == "end_if" ? -1 : int(BlockPicker::groupOf(s.type)));
         const QString problem = !s.problem().isEmpty()         ? s.problem()
                                 : !blocks[i].problem.isEmpty() ? blocks[i].problem
                                                                : !wrong[i].isEmpty()         ? wrong[i]
@@ -875,6 +864,17 @@ void LoopsDialog::selectStep(int row)
         m_steps->setCurrentRow(row);
     }
     showStep();
+}
+
+void LoopsDialog::addBlock(const QString &kind)
+{
+    if (kind != "pick")
+        return addStep(kind);
+    if (phone().isEmpty() || !m_pick->isEnabled())
+        return message(phone().isEmpty() ? "Connect a phone first." : "A loop is running on every phone.", false);
+    addStep("tap");
+    if (!pickFromScreen())
+        goBack(&m_undo, &m_redo);
 }
 
 void LoopsDialog::addStep(const QString &kind)

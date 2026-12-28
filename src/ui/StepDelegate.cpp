@@ -1,5 +1,6 @@
 #include "StepDelegate.h"
 
+#include "BlockPicker.h"
 #include "Theme.h"
 
 #include <QPainter>
@@ -7,7 +8,7 @@
 
 using namespace Theme;
 
-static constexpr int kHeight = 32, kIndent = 20;
+static constexpr int kHeight = 36, kIndent = 20;
 
 QSize StepDelegate::sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const { return {100, kHeight}; }
 
@@ -89,7 +90,12 @@ void StepDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
     x += 26;
     p->setPen(QPen(QColor(PanelLo), 1));
     for (int i = 0; i < depth; ++i, x += kIndent)
-        p->drawLine(x + 4, r.top(), x + 4, r.bottom());
+        p->drawLine(x + 9, r.top(), x + 9, r.bottom());
+    const QString color = problem ? Amber : state == Running ? Green : state == Todo ? Theme::PanelHi : block ? Cyan : LegendDim;
+    if (const int group = index.data(GroupRole).toInt(); group >= 0) {
+        BlockPicker::drawIcon(p, QRectF(x, r.top(), 18, r.height()), BlockPicker::Group(group), QColor(color));
+        x += 28;
+    }
 
     int right = r.right() - 10;
     const QString detail = index.data(DetailRole).toString();

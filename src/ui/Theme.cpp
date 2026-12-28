@@ -35,6 +35,7 @@ QLabel { background: transparent; }
 QScrollArea, #rack, #qt_scrollarea_viewport { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: @panelLo; border-radius: 3px; min-height: 30px; }
+QScrollBar::handle:vertical:hover { background: @legendDim; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 
 QPushButton {
@@ -49,6 +50,8 @@ QPushButton#start:hover { background: #7BEBA9; }
 QPushButton#stop { color: @red; border-color: @red; padding: 9px 22px; }
 QPushButton#stop:hover { background: #3A1C1B; }
 QPushButton#start:disabled, QPushButton#stop:disabled { color: @unlit; background: #262D33; border-color: #1A1F23; }
+QPushButton#add { background: @cyan; color: #06161B; }
+QPushButton#add:hover { background: #7FE2F8; }
 QPushButton#menu { padding-right: 26px; }
 QPushButton#menu::menu-indicator { image: url(:/images/down.png); width: 10px; height: 6px;
     subcontrol-origin: padding; subcontrol-position: center right; right: 10px; }
@@ -64,6 +67,7 @@ QLineEdit, QSpinBox, QDoubleSpinBox {
     selection-background-color: @cyan; selection-color: #000; }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 2px solid @cyan; }
 QComboBox { background: @face; border: 1px solid @bezel; border-radius: 3px; padding: 6px 8px; }
+QComboBox { combobox-popup: 0; }  /* a list that scrolls, or long ones leave the screen */
 QComboBox:focus { border: 2px solid @cyan; }
 QComboBox::drop-down { border: none; width: 24px; }
 QComboBox::down-arrow { image: url(:/images/down.png); width: 10px; height: 6px; }
@@ -81,6 +85,8 @@ QAbstractSpinBox::down-arrow { image: url(:/images/down.png); width: 10px; heigh
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: @unlit; }
 QComboBox QAbstractItemView, QMenu { background: @face; color: @legend; border: 1px solid @panelLo;
     selection-background-color: @cyan; selection-color: #000; }
+QComboBox QAbstractItemView::item { min-height: 26px; padding: 0 6px; }
+QComboBox QAbstractItemView::item:selected { background: @cyan; color: #000; }
 QMenu::item { padding: 6px 18px; }
 QMenu::item:selected { background: @cyan; color: #000; }
 QMenu::item:disabled { color: @panelLo; background: transparent; }

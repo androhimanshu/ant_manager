@@ -203,7 +203,7 @@ The log shows what was tapped, but never the text you typed. Airplane mode and t
 A loop is a list of steps that runs on a phone from top to bottom, a set number of times or until you stop it. Like touch control, it needs the custom Chromium build. **LOOPS** opens the window.
 
 1. Press **NEW** and give the loop a name.
-2. Press **ADD STEP** for each instruction. New steps go below the selected one. An amber step still needs something filled in.
+2. Press **ADD STEP**, or the Insert key in the list, for each instruction. The steps are in groups; to find one, type a word such as `tab`, then click it or press Enter. New steps go below the selected one. An amber step still needs something filled in.
 3. Select a step to change it. **TEST THIS STEP** runs only that step.
 4. Set the number of rounds, or tick **Until I stop it**.
 5. Choose the phone and press **START**. This also saves the loop.

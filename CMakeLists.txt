@@ -35,6 +35,7 @@ add_executable(ant-manager
   src/ui/SettingsDialog.h src/ui/SettingsDialog.cpp
   src/ui/TouchDialog.h src/ui/TouchDialog.cpp
   src/ui/LoopsDialog.h src/ui/LoopsDialog.cpp
+  src/ui/BlockPicker.h src/ui/BlockPicker.cpp
   src/ui/RunLoopDialog.h src/ui/RunLoopDialog.cpp
   src/ui/ScreenPicker.h src/ui/ScreenPicker.cpp
   src/ui/SoundPicker.h src/ui/SoundPicker.cpp

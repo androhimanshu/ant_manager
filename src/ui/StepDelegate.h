@@ -7,7 +7,7 @@
 class StepDelegate : public QStyledItemDelegate
 {
 public:
-    enum Role { StateRole = Qt::UserRole + 1, DepthRole, DetailRole, ProblemRole, BlockRole };
+    enum Role { StateRole = Qt::UserRole + 1, DepthRole, DetailRole, ProblemRole, BlockRole, GroupRole };  // GroupRole: a BlockPicker::Group, for the icon, or -1
     // Todo is a step of a running loop that has not been reached.
     enum State { Idle, Todo, Running, Done, Skipped, Failed, Yes, No, Stopped };
 

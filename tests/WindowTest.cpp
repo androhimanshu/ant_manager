@@ -1,6 +1,7 @@
 #include "WindowTest.h"
 
 #include "Fixture.h"
+#include "ui/BlockPicker.h"
 #include "ui/LoopsDialog.h"
 #include "ui/PhoneChooser.h"
 #include "ui/PhoneModule.h"
@@ -19,9 +20,12 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QAbstractItemView>
+#include <QScreen>
 #include <QTest>
 #include <QTimer>
 
@@ -98,12 +102,24 @@ QPushButton *WindowTest::button(const QString &text) const
     qFatal("There is no button %s", qPrintable(text));
 }
 
+BlockPicker *WindowTest::picker() const
+{
+    button("ADD STEP")->click();
+    for (BlockPicker *p : m_dialog->findChildren<BlockPicker *>())
+        if (p->isVisible())
+            return p;
+    qFatal("ADD STEP shows nothing");
+}
+
 void WindowTest::add(const QString &name)
 {
-    for (QAction *a : button("ADD STEP")->menu()->actions())
-        if (a->text() == name)
-            return a->trigger();
-    qFatal("There is no step %s", qPrintable(name));
+    if (!picker()->choose(name))
+        qFatal("There is no step %s", qPrintable(name));
+    // Desktops give the focus back to the window. Here nothing does, and losing it later would end a drag.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QCoreApplication::processEvents();
+    if (!QApplication::activeModalWidget())
+        QTRY_VERIFY((m_dialog->activateWindow(), QCoreApplication::processEvents(), QApplication::activeWindow() == m_dialog));
 }
 
 void WindowTest::addExample()
@@ -153,7 +169,7 @@ void WindowTest::drag_data()
     QTest::newRow("an If takes its steps along") << 2 << 0 << -9 << "If Swipe Tap Else End Wait Press Rerun" << 0;
     QTest::newRow("an If to the end") << 2 << 7 << 9 << "Wait Press Rerun If Swipe Tap Else End" << 3;
     QTest::newRow("a step into the If") << 1 << 3 << 0 << "Wait If Swipe Press Tap Else End Rerun" << 3;
-    QTest::newRow("between two rows") << 0 << 2 << 16 << "Press If Swipe Wait Tap Else End Rerun" << 3;
+    QTest::newRow("between two rows") << 0 << 2 << 18 << "Press If Swipe Wait Tap Else End Rerun" << 3;
     QTest::newRow("Else moves alone") << 5 << 3 << -9 << "Wait Press If Else Swipe Tap End Rerun" << 3;
     QTest::newRow("not far enough") << 1 << 1 << 12 << kExample << 1;
 }
@@ -199,10 +215,10 @@ void WindowTest::dragAnimates()
     };
     QImage last = picture();
     press(at(0));
-    move(at(0, 80));
+    move(at(0, 90));
     QVERIFY(m_steps->isDragging());
     QVERIFY(frames(&last) >= 4);  // the others slide apart
-    release(at(0, 80));
+    release(at(0, 90));
     QVERIFY(frames(&last) >= 2);  // and it slides into its place
     QCOMPARE(m_steps->selectedItems(), QList<QListWidgetItem *>{m_steps->item(3)});  // not the one under the mouse
     // In the end it looks as if it had always been there.
@@ -604,6 +620,78 @@ void WindowTest::tabId()
     add("If a tab ID is open");
     QTest::keyClicks(field("news"), "found");
     QVERIFY2(m_steps->item(3)->text().contains("If the tab with ID \"found\" is open"), qPrintable(m_steps->item(3)->text()));
+}
+
+void WindowTest::blockPicker()
+{
+    // All of them add something, and the steps that LoopStep knows are all there.
+    QStringList kinds;
+    for (const BlockPicker::Block &b : BlockPicker::blocks()) {
+        kinds << b.kind;
+        if (QString(b.kind) == "pick")
+            continue;
+        const int before = m_steps->count();
+        add(b.name);
+        QVERIFY2(m_steps->count() > before, b.name);
+        QVERIFY2(!m_steps->currentItem()->text().startsWith("Unknown"), b.name);
+    }
+    for (const QString &type : LoopStep::kTypes)
+        QVERIFY2(kinds.contains(type) || type == "else" || type == "end_if", qPrintable(type));
+
+    // Searching, and choosing with the keyboard.
+    const int before = m_steps->count();
+    BlockPicker *p = picker();
+    auto *search = p->findChild<QLineEdit *>();
+    auto names = [&p] {
+        QStringList l;
+        for (QListWidget *w : p->findChildren<QListWidget *>())
+            if (w->objectName() == "steps")
+                for (int i = 0; i < w->count(); ++i)
+                    l << w->item(i)->text();
+        return l;
+    };
+    QTest::keyClicks(search, "TAB close");
+    QCOMPARE(names().mid(0, 2), QStringList({"Close a tab", "Close the open tab"}));
+    QTest::keyClick(search, Qt::Key_Down);
+    QTest::keyClick(search, Qt::Key_Return);
+    QVERIFY(!p->isVisible());
+    QCOMPARE(m_steps->count(), before + 1);
+    QCOMPARE(m_steps->currentItem()->text(), QString("Close the open tab"));
+
+    p = picker();
+    search = p->findChild<QLineEdit *>();
+    QTest::keyClicks(search, "nothing like this");
+    QVERIFY(names().isEmpty());
+    QTest::keyClick(search, Qt::Key_Return);
+    QVERIFY(p->isVisible());
+    QTest::keyClick(search, Qt::Key_Escape);
+    QVERIFY(!p->isVisible());
+    QCOMPARE(m_steps->count(), before + 1);
+}
+
+void WindowTest::fitsTheScreen()
+{
+    const QSize room = m_dialog->screen()->availableSize();
+    QVERIFY(m_dialog->height() <= room.height());
+    BlockPicker *p = picker();
+    QVERIFY(p->height() < room.height() && p->width() < room.width());
+    p->reject();
+    auto *scroll = m_dialog->findChild<QScrollArea *>();
+    for (const BlockPicker::Block &b : BlockPicker::blocks()) {  // no field is cut off
+        if (QString(b.kind) == "pick")
+            continue;
+        add(b.name);
+        QTest::qWait(1);
+        QVERIFY2(scroll->widget()->width() <= scroll->viewport()->width(), b.name);
+    }
+    add("Wait");
+    for (QComboBox *c : m_dialog->findChildren<QComboBox *>()) {
+        if (!c->isVisible())
+            continue;
+        c->showPopup();
+        QVERIFY2(c->view()->window()->height() < room.height() * 2 / 3, qPrintable(c->currentText()));
+        c->hidePopup();
+    }
 }
 
 void WindowTest::ifId()

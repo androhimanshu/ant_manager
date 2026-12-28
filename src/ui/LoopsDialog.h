@@ -63,6 +63,7 @@ private:
     void goBack(QList<State> *from, QList<State> *to);
     void forgetChanges();    // another loop is shown
 
+    void addBlock(const QString &kind);  // chosen in the BlockPicker
     void addStep(const QString &kind);
     void moveStep(int by);
     QPair<int, int> movedWith(int row) const;  // the steps that dragging this one moves
