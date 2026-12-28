@@ -246,8 +246,11 @@ QWidget *LoopsDialog::buildSteps()
             goBack(&m_undo, &m_redo);
     });
     menu->addSeparator();
-    for (const auto &t : kTypeNames)
+    for (const auto &t : kTypeNames) {
         menu->addAction(t.name, this, [this, type = QString(t.type)] { addStep(type); });
+        if (QString(t.type) == "close_tab")
+            menu->addAction("Close the open tab", this, [this] { addStep("close_open_tab"); });
+    }
     menu->addSeparator();
     menu->addAction("If / else", this, [this] { addStep("if"); });
     menu->addAction("If the site is in a list", this, [this] { addStep("if_site"); });
@@ -866,9 +869,11 @@ void LoopsDialog::selectStep(int row)
 
 void LoopsDialog::addStep(const QString &kind)
 {
-    const QString type = kind.startsWith("if_") ? QString("if") : kind;
+    const QString type = kind.startsWith("if_") ? QString("if") : kind == "close_open_tab" ? QString("close_tab") : kind;
     LoopStep s;
     s.type = type;
+    if (kind == "close_open_tab")
+        s.from = "current";
     if (kind == "if_not_site")
         s.check = "not_site";
     if (kind == "if_equal" || kind == "if_not_equal") {
@@ -1028,6 +1033,11 @@ void LoopsDialog::showStep()
     m_check->setCurrentIndex(m_check->findData(s.check));
     m_variable->setText(s.name);
     m_from->setCurrentIndex(qMax(0, m_from->findData(s.from)));
+    const int openTab = m_tabBy->findData("current");
+    if (s.type == "close_tab" && openTab < 0)
+        m_tabBy->addItem("The open tab", "current");
+    else if (s.type != "close_tab" && openTab >= 0)
+        m_tabBy->removeItem(openTab);
     m_tabBy->setCurrentIndex(qMax(0, m_tabBy->findData(s.from)));
     m_compare->setCurrentIndex(m_compare->findData(s.compare));
     m_text->setText(s.type == "sound" || s.type == "loop" ? QString() : s.text);
@@ -1053,7 +1063,7 @@ void LoopsDialog::showStep()
     const QString t = any ? s.type : QString();
     const bool tab = any && s.isTab();
     const bool text = t.startsWith("open") || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
-                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || (tab && !s.isTabNumber());
+                      || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || (any && s.isTabText());
     const bool compares = t == "if" && s.check == "variable";
     m_form->setRowVisible(m_label, any && t != "else" && t != "end_if");
     m_form->setRowVisible(m_type, any && !s.isBlock());
@@ -1066,7 +1076,7 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_inner, t == "loop");
     m_insert->setVisible(text);
     m_form->setRowVisible(m_tabBy, tab);
-    m_form->setRowVisible(m_index, t == "tap" || tab);
+    m_form->setRowVisible(m_index, t == "tap" || (tab && !s.isOpenTab()));
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_index)))
         l->setText(s.isTabNumber() ? "Number" : "Match");
     m_index->setToolTip(s.isTabNumber() ? "Its place in the tab overview. It changes when tabs are opened, closed or moved."
@@ -1089,7 +1099,7 @@ void LoopsDialog::showStep()
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
-    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || tab || t == "wait_text" || (any && s.isRead())
+    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || (tab && !s.isOpenTab()) || t == "wait_text" || (any && s.isRead())
                        || (any && s.looksAtPage()));
     m_pick->setText(tab ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
     m_pick->setToolTip(tab ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
@@ -1180,6 +1190,8 @@ void LoopsDialog::readStep()
     s.check = m_check->currentData().toString();
     s.name = m_variable->text().trimmed();
     s.from = (s.isTab() ? m_tabBy : m_from)->currentData().toString();
+    if (s.type == "tab" && s.from == "current")  // it was to close it before
+        s.from = "text";
     s.compare = m_compare->currentData().toString();
     labelText(s);
     s.text = s.type == "sound" ? m_sound->value() : s.type == "loop" ? m_inner->currentData().toString() : m_text->text();

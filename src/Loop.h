@@ -19,7 +19,7 @@ struct LoopStep {
     static const QStringList kChecks;
     // text, add, list, command, page: where set gets the value from
     static const QStringList kSources;
-    static const QStringList kTabBy;  // text, number: how tab and close_tab find the tab
+    static const QStringList kTabBy;  // text, number, current: how tab and close_tab find the tab. current: only close_tab
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
@@ -72,6 +72,8 @@ struct LoopStep {
     // could then contain other commands.
     bool isTab() const { return type == "tab" || type == "close_tab"; }
     bool isTabNumber() const { return isTab() && from == "number"; }
+    bool isOpenTab() const { return type == "close_tab" && from == "current"; }  // the one that is shown
+    bool isTabText() const { return isTab() && !isTabNumber() && !isOpenTab(); }
     bool isCommand() const
     {
         return type == "command" || (type == "if" && check == "command") || (type == "set" && from == "command");

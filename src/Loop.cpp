@@ -20,7 +20,7 @@ const QStringList LoopStep::kTypes = {"open", "open_random", "tap", "tap_at", "t
 const QStringList LoopStep::kChecks = {"site", "not_site", "page", "not_page", "title", "text", "not_text", "element", "not_element",
                                        "front", "failed", "round", "time", "command", "variable", "battery", "captcha"};
 const QStringList LoopStep::kSources = {"text", "add", "list", "command", "page"};
-const QStringList LoopStep::kTabBy = {"text", "number"};
+const QStringList LoopStep::kTabBy = {"text", "number", "current"};
 const QStringList LoopStep::kOnFail = {"stop", "retry", "skip"};
 
 static constexpr int kMaxText = 500;     // see Touch.cpp
@@ -156,6 +156,8 @@ QString LoopStep::defaultName(bool showTyped) const
         return count == 1 ? QString("Rerun the loop, once") : QString("Rerun the loop, up to %1 times").arg(count);
     if (type == "loop")
         return text.isEmpty() ? QString("Run another loop") : "Run the loop " + q;
+    if (isOpenTab())
+        return "Close the open tab";
     if (isTabNumber())
         return QString(type == "tab" ? "Switch to tab %1" : "Close tab %1").arg(index);
     if (isTab())
@@ -218,7 +220,7 @@ QString LoopStep::defaultName(bool showTyped) const
 
 QStringList LoopStep::variables() const
 {
-    return isCommand() || type == "sound" || type == "loop" || isTabNumber() ? QStringList() : Variables::used(text);
+    return isCommand() || type == "sound" || type == "loop" || isTabNumber() || isOpenTab() ? QStringList() : Variables::used(text);
 }
 
 LoopStep LoopStep::expanded(const Variables::Map &values, int round) const
@@ -273,7 +275,7 @@ QString LoopStep::problem(bool isExpanded) const
     }
     if (type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
         || (type == "if" && checkHasText()) || type == "command" || type == "set" || type == "wait_battery"
-        || (isTab() && !isTabNumber())) {
+        || isTabText()) {
         const bool mayBeEmpty = (type == "if" && check == "variable") || (type == "set" && from == "text")
                                 || (type == "set" && from == "list" && isExpanded);
         if (mayBeEmpty)
@@ -319,6 +321,8 @@ QString LoopStep::problem(bool isExpanded) const
     }
     if (isTab() && !kTabBy.contains(from))
         return "from must be one of " + kTabBy.join(", ");
+    if (type == "tab" && from == "current")
+        return "the open tab is already shown, choose another one";
     if ((type == "tap" || isTab()) && (index < 1 || index > 1000))
         return "the match or number must be 1 to 1000";
     if (isById() && id.isEmpty())
@@ -358,7 +362,7 @@ QJsonObject LoopStep::toJson() const
     QJsonObject o{{"type", type}};
     if (type.startsWith("open") || type == "tap" || type == "type" || type == "wait_page" || type == "wait_text"
         || (type == "if" && checkHasText()) || type == "command" || type == "sound" || type == "set" || type == "loop" || type == "wait_battery"
-        || (isTab() && !isTabNumber()))
+        || isTabText())
         o["text"] = text;
     if (type == "if")
         o["check"] = check;
@@ -368,7 +372,7 @@ QJsonObject LoopStep::toJson() const
         o["from"] = from;
     if (type == "if" && check == "variable")
         o["compare"] = compare;
-    if ((type == "tap" && index != 1) || isTab())
+    if ((type == "tap" && index != 1) || (isTab() && !isOpenTab()))
         o["index"] = index;
     if (type == "tap_at" || type == "tap_area") {
         o["x"] = x;

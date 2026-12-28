@@ -563,6 +563,20 @@ void WindowTest::pickTab()
     m_dialog->selectPhone("FAKE1");
 }
 
+void WindowTest::closeOpenTab()
+{
+    add("Close the open tab");
+    QCOMPARE(m_steps->item(0)->text(), QString("Close the open tab"));
+    QVERIFY(!m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());
+    QVERIFY(!button("PICK FROM OPEN TABS")->isVisible());
+    // Changed to switching, it needs to know which one.
+    for (QComboBox *c : m_dialog->findChildren<QComboBox *>())
+        if (c->findData("close_tab") >= 0)
+            c->setCurrentIndex(c->findData("tab"));
+    QVERIFY(m_steps->item(0)->data(StepDelegate::ProblemRole).toBool());
+    QVERIFY(button("PICK FROM OPEN TABS")->isVisible());
+}
+
 void WindowTest::ifId()
 {
     add("If an element ID appears");

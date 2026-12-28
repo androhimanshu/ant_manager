@@ -284,6 +284,18 @@ void LoopsTest::closeTab()
     QVERIFY(!o.variables["t"].isEmpty() && o.variables["t"] != "Tab B");
 }
 
+void LoopsTest::closeOpenTab()
+{
+    LoopStep close = step("close_tab");
+    close.from = "current";
+    const Outcome o = run(*m_runner, loopOf({step("open", kPage), step("tab", "b.org"), close, set("t", "{title}"), step("tab", "b.org")}));
+    QCOMPARE(o.results, QStringList({"done", "done", "done", "done", "failed"}));
+    QVERIFY(!o.variables["t"].isEmpty() && o.variables["t"] != "Tab B");
+    const QStringList calls = FakePhones::calls("FAKE1").filter("close_tab");
+    QCOMPARE(calls.size(), 1);  // only that one
+    QVERIFY2(calls[0].startsWith("close_tab id="), qPrintable(calls[0]));
+}
+
 // Or every round would leave another tab.
 void LoopsTest::openGoesBackToItsTab()
 {

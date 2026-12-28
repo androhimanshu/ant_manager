@@ -47,6 +47,7 @@ private slots:
     void pickId();
     void pickOtherPhone();
     void pickTab();
+    void closeOpenTab();
     void ifId();
     void pickArea();
     void pickPoint();

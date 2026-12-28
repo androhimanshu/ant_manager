@@ -609,9 +609,24 @@ LoopRunner::Result LoopRunner::tapArea(Run &run, const LoopStep &step, QString *
 LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString *error)
 {
     QHash<QString, QString> params{{"number", QString::number(step.index)}};
-    if (!step.isTabNumber())
+    if (step.isTabText())
         params = {{"text", step.text}, {"index", QString::number(step.index)}};
     int status = 0;
+    if (step.isOpenTab()) {  // asked now, as the page that was reported last can be of the tab before
+        const QJsonObject r = m_manager->touch(run.serial, "tabs", {}, "loop", &status);
+        if (!r.value("ok").toBool()) {
+            *error = r.value("error").toString();
+            return Result::Failed;
+        }
+        params.clear();
+        for (const auto &t : r.value("tabs").toArray())
+            if (t.toObject().value("current").toBool())
+                params = {{"id", QString::number(t.toObject().value("id").toInt())}};
+        if (params.isEmpty()) {
+            *error = "no tab is open";
+            return Result::Failed;
+        }
+    }
     const QJsonObject r = m_manager->touch(run.serial, step.type, params, "loop", &status);
     if (!r.value("ok").toBool()) {
         *error = r.value("error").toString();
