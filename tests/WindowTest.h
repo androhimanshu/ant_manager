@@ -3,6 +3,7 @@
 #include "ApiServer.h"
 #include "DeviceManager.h"
 #include "LoopRunner.h"
+#include "Notifier.h"
 #include "PageWatcher.h"
 #include "ui/MainWindow.h"
 
@@ -86,6 +87,7 @@ private:
     std::unique_ptr<PageWatcher> m_watcher;
     std::unique_ptr<LoopRunner> m_runner;
     std::unique_ptr<ApiServer> m_server;
+    std::unique_ptr<Notifier> m_notifier;
     std::unique_ptr<MainWindow> m_window;
     LoopsDialog *m_dialog = nullptr;
     QListWidget *m_names = nullptr;

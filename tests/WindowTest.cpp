@@ -43,7 +43,8 @@ void WindowTest::initTestCase()
     m_watcher.reset(new PageWatcher(m_manager.get()));
     m_runner.reset(new LoopRunner(m_manager.get()));
     m_server.reset(new ApiServer(m_manager.get(), m_runner.get()));
-    m_window.reset(new MainWindow(m_manager.get(), m_server.get(), m_runner.get()));
+    m_notifier.reset(new Notifier);
+    m_window.reset(new MainWindow(m_manager.get(), m_server.get(), m_runner.get(), m_notifier.get()));
     m_window->show();
     QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
     QTest::qWait(100);  // it takes the focus once more
@@ -88,6 +89,7 @@ void WindowTest::cleanup()
 void WindowTest::cleanupTestCase()
 {
     m_window.reset();
+    m_notifier.reset();
     m_server.reset();
     m_runner.reset();
     m_watcher.reset();

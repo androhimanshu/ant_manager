@@ -4,6 +4,7 @@
 #include "../ApiServer.h"
 #include "../DeviceManager.h"
 #include "../LoopRunner.h"
+#include "../Notifier.h"
 #include "../Sound.h"
 #include "LoopsDialog.h"
 #include "IpHistoryDialog.h"
@@ -54,9 +55,10 @@ static QIcon appIcon()
 }
 
 
-MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *runner, QWidget *parent)
-    : QMainWindow(parent), m_cfg(Config::load()), m_manager(manager), m_server(server), m_runner(runner)
+MainWindow::MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *runner, Notifier *notifier, QWidget *parent)
+    : QMainWindow(parent), m_cfg(Config::load()), m_manager(manager), m_server(server), m_runner(runner), m_notifier(notifier)
 {
+    m_notifier->configure(m_cfg.notify);
     Sound::configure(m_cfg.sounds, m_cfg.soundVolume);
     setWindowTitle("Ant Manager");
     setWindowIcon(appIcon());
@@ -552,7 +554,12 @@ void MainWindow::showApiHelp()
 
 void MainWindow::openSettings()
 {
-    SettingsDialog dlg(m_cfg, this);
+    SettingsDialog dlg(m_cfg, m_notifier, this);
+    connect(&dlg, &SettingsDialog::notifyChanged, this, [this](const Config::Notify &config) {
+        m_cfg.notify = config;
+        m_cfg.save();
+        m_notifier->configure(config);
+    });
     if (dlg.exec() != QDialog::Accepted)
         return;
     const QString oldHost = m_cfg.host, oldKey = m_cfg.apiKey;
@@ -560,6 +567,7 @@ void MainWindow::openSettings()
     dlg.apply(m_cfg);
     m_cfg.save();
     Sound::configure(m_cfg.sounds, m_cfg.soundVolume);
+    m_notifier->configure(m_cfg.notify);
     m_manager->setCycleDelay(m_cfg.cycleDelay);
     m_runner->setFailurePictures(m_cfg.failurePictures);
     m_timer->setInterval(m_cfg.pollInterval * 1000);

@@ -11,6 +11,7 @@
 - [Touch control](#touch-control)
 - [Loops](#loops)
 - [Sounds](#sounds)
+- [Phone notifications](#phone-notifications)
 - [Settings](#settings)
 - [Run without a window](#run-without-a-window)
 - [Wi-Fi phones](#wi-fi-phones)
@@ -585,6 +586,26 @@ It cuts off a less important sound that is already playing. Sounds that are less
 
 An action on all phones plays one sound at the end. It plays the failure sound if any phone failed. A loop you stop yourself makes no sound. If no sound player is installed, the app falls back to the terminal bell.
 
+## Phone notifications
+
+Ant Manager can send a message to your own phone, wherever it is, when a loop needs you. It uses [ntfy](https://ntfy.sh), a free app that needs no account. This is off until you set it up:
+
+1. Install **ntfy** on your phone, from Google Play, F-Droid or the App Store.
+2. In Ant Manager, open **SETTINGS** and press the button beside **Phone notifications**.
+3. In the ntfy app, press **+** and subscribe to the topic that the window shows.
+4. Press **SEND A TEST**. The message should arrive in a few seconds.
+5. Tick **Send notifications to my phone** and press **SAVE**.
+
+| Message | Standard |
+|---|---|
+| A loop failed, or the [schedule](#schedule) could not start it | On |
+| A loop waits for a person at a CAPTCHA. Once for each one, not every minute | On |
+| A loop finished | Off |
+
+**TEST THIS STEP** and loops that you or a **Stop the loop** step stopped send none. If the server can't be reached, Ant Manager tries three more times, 20 seconds apart. After that, the log says so.
+
+**Privacy:** the messages have the name of the loop and of the phone, and are readable for whoever runs the server. If the schedule could not start a loop, they also say why. **Include the step and the reason** adds the failed step, which can have texts and addresses of the page. A topic is like a password: anyone who knows it can read your messages and send you some. Press **NEW** to change it. To keep everything on your own computer, run your own ntfy server and enter its address.
+
 ## Settings
 
 | Setting | Name in file | Default | Notes |
@@ -598,6 +619,7 @@ An action on all phones plays one sound at the end. It plays the failure sound i
 | Volume | `sound_volume` | `100` | 0–100, for all sounds of this app |
 | The six events | `sounds` | empty | Only those you changed. See [Sounds](#sounds). |
 | Keep a picture of the screen when a loop fails | `failure_pictures` | `true` | For the [run history](#run-history) |
+| Phone notifications | `notify` | off | See [Phone notifications](#phone-notifications) |
 | Start the API server on launch | `autostart_server` | `true` | Applies to the dashboard only |
 
 Changes apply when you press Save. If the address, port or key changed, a running server restarts.
@@ -612,6 +634,15 @@ Settings are stored in `~/.config/ant_manager/config.json`:
     "drag_steps": true,
     "failure_pictures": true,
     "host": "0.0.0.0",
+    "notify": {
+        "failed": true,
+        "finished": false,
+        "on": false,
+        "person": true,
+        "reason": false,
+        "server": "https://ntfy.sh",
+        "topic": ""
+    },
     "poll_interval": 4,
     "port": 8765,
     "sound": true,
@@ -620,11 +651,11 @@ Settings are stored in `~/.config/ant_manager/config.json`:
 }
 ```
 
-The file appears the first time you save a setting. Edit it only while the app is closed. The API key is stored as plain text.
+The file appears the first time you save a setting. Edit it only while the app is closed. The API key and the topic are stored as plain text, which only your user can read.
 
 ## Run without a window
 
-Headless mode runs only the API server, phone monitoring and the [schedule](#schedule). It needs no display, but Qt must still be installed.
+Headless mode runs only the API server, phone monitoring, the [schedule](#schedule) and [phone notifications](#phone-notifications). It needs no display, but Qt must still be installed.
 
 ```bash
 ./run.sh --headless

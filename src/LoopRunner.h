@@ -47,6 +47,8 @@ signals:
     void changed(const QString &serial, const QJsonObject &status);
     void historyChanged();  // a run was added to it
     void finished(const QString &serial, bool ok);
+    // The same, for messages. Not for a test of one step, or a loop that was stopped.
+    void runEnded(const QString &loop, const QString &phone, bool ok, const QString &summary);
     void personNeeded(const QString &serial);  // for a CAPTCHA. Again every minute until it is done
 
 private:

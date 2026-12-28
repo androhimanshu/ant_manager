@@ -23,6 +23,7 @@ add_executable(ant-manager
   src/LoopRunner.h src/LoopRunner.cpp
   src/Schedule.h src/Schedule.cpp
   src/Scheduler.h src/Scheduler.cpp
+  src/Notifier.h src/Notifier.cpp
   src/PageWatcher.h src/PageWatcher.cpp
   src/ApiServer.h src/ApiServer.cpp
   src/Sound.h src/Sound.cpp
@@ -43,6 +44,7 @@ add_executable(ant-manager
   src/ui/SoundPicker.h src/ui/SoundPicker.cpp
   src/ui/IpHistoryDialog.h src/ui/IpHistoryDialog.cpp
   src/ui/RunHistoryDialog.h src/ui/RunHistoryDialog.cpp
+  src/ui/NotifyDialog.h src/ui/NotifyDialog.cpp
   src/ui/ScheduleDialog.h src/ui/ScheduleDialog.cpp
   src/ui/StepDelegate.h src/ui/StepDelegate.cpp
   src/ui/StepList.h src/ui/StepList.cpp

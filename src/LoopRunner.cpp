@@ -384,6 +384,8 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                                QString("%1: loop \"%2\" %3%4").arg(title, loop.name, summary, extra));
     if (!stopped)
         emit finished(run->serial, ok);
+    if (!stopped && !run->test)
+        emit runEnded(loop.name, title, ok, summary.left(1).toUpper() + summary.mid(1) + extra);
 }
 
 void LoopRunner::keepAwake(const std::shared_ptr<Run> &run)

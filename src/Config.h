@@ -17,6 +17,14 @@ struct Config {
     bool autostartServer = true;
     bool dragSteps = true;           // to rearrange them in the LOOPS window
 
+    // Messages to people's own phones: see Notifier.
+    struct Notify {
+        bool on = false;
+        QString server = "https://ntfy.sh", topic;
+        bool failed = true, person = true, finished = false;  // when
+        bool reason = false;  // include why, which can have texts of the page
+    } notify;
+
     static QString path();
     static Config load();
     bool save() const;

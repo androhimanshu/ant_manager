@@ -18,6 +18,7 @@ class ScheduleDialog;
 class LoopRunner;
 class LoopsDialog;
 class NetworkView;
+class Notifier;
 class QCheckBox;
 class QLabel;
 class QLineEdit;
@@ -30,7 +31,7 @@ class MainWindow : public QMainWindow
 {
     Q_OBJECT
 public:
-    MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *runner, QWidget *parent = nullptr);
+    MainWindow(DeviceManager *manager, ApiServer *server, LoopRunner *runner, Notifier *notifier, QWidget *parent = nullptr);
     void loopNotStarted() { beep(Sound::LoopFailed); }  // by the schedule
 
 protected:
@@ -61,6 +62,7 @@ private:
     DeviceManager *m_manager;
     ApiServer *m_server;
     LoopRunner *m_runner;
+    Notifier *m_notifier;
     QPointer<LoopsDialog> m_loops;
     QPointer<IpHistoryDialog> m_ipHistory;
     QPointer<RunHistoryDialog> m_runHistory;

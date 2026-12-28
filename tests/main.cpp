@@ -1,6 +1,7 @@
 #include "Fixture.h"
 #include "LoopsTest.h"
 #include "ManagerTest.h"
+#include "NotifierTest.h"
 #include "ScheduleTest.h"
 #include "VariablesTest.h"
 #include "WindowTest.h"
@@ -39,9 +40,10 @@ int main(int argc, char *argv[])
     ManagerTest manager;
     LoopsTest loops;
     ScheduleTest schedule;
+    NotifierTest notifier;
     WindowTest window;
     const std::pair<const char *, QObject *> suites[] = {
-        {"variables", &variables}, {"manager", &manager}, {"loops", &loops}, {"schedule", &schedule}, {"window", &window}};
+        {"variables", &variables}, {"manager", &manager}, {"loops", &loops}, {"schedule", &schedule}, {"notifier", &notifier}, {"window", &window}};
     int failed = 0;
     bool known = false;
     for (const auto &[name, suite] : suites) {
@@ -51,6 +53,6 @@ int main(int argc, char *argv[])
         failed += QTest::qExec(suite, args) != 0;
     }
     if (!known)
-        qCritical("There is no suite \"%s\", only variables, manager, loops, schedule and window.", qPrintable(only));
+        qCritical("There is no suite \"%s\", only variables, manager, loops, schedule, notifier and window.", qPrintable(only));
     return !known || failed;
 }

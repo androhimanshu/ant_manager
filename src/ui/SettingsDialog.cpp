@@ -1,6 +1,7 @@
 #include "SettingsDialog.h"
 
 #include "../Sound.h"
+#include "NotifyDialog.h"
 #include "SoundPicker.h"
 #include "Theme.h"
 #include "Widgets.h"
@@ -12,15 +13,16 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
 
-SettingsDialog::SettingsDialog(const Config &cfg, QWidget *parent) : QDialog(parent)
+SettingsDialog::SettingsDialog(const Config &cfg, Notifier *notifier, QWidget *parent) : QDialog(parent), m_notify(cfg.notify)
 {
     setWindowTitle("Settings");
     setMinimumWidth(440);
     auto *f = new QFormLayout(this);
-    f->setSpacing(12);
+    f->setSpacing(7);  // it has to fit small screens
     f->setContentsMargins(20, 20, 20, 20);
 
     m_host = new QLineEdit(cfg.host);
@@ -52,6 +54,20 @@ SettingsDialog::SettingsDialog(const Config &cfg, QWidget *parent) : QDialog(par
     m_pictures->setToolTip("For the run history. The pictures stay on this computer.");
     m_pictures->setChecked(cfg.failurePictures);
     f->addRow("", m_pictures);
+
+    auto *notify = new QPushButton;
+    notify->setAutoDefault(false);
+    const auto show = [this, notify] { notify->setText(m_notify.on ? "ON, CHANGE…" : "OFF, SET UP…"); };
+    show();
+    connect(notify, &QPushButton::clicked, this, [this, notifier, show] {
+        NotifyDialog dlg(m_notify, notifier, this);
+        if (dlg.exec() != QDialog::Accepted)
+            return;
+        m_notify = dlg.config();
+        show();
+        emit notifyChanged(m_notify);
+    });
+    f->addRow("Phone notifications", notify);
 
     f->addRow(makeLegend("Sounds", 10, Theme::LegendDim));
     f->addRow("", m_sound);
@@ -101,4 +117,5 @@ void SettingsDialog::apply(Config &cfg) const
             cfg.sounds.insert(e.id, m_sounds[e.id]->value());
     cfg.autostartServer = m_auto->isChecked();
     cfg.failurePictures = m_pictures->isChecked();
+    cfg.notify = m_notify;
 }

@@ -33,6 +33,14 @@ Config Config::load()
     c.failurePictures = o.value("failure_pictures").toBool(c.failurePictures);
     c.autostartServer = o.value("autostart_server").toBool(c.autostartServer);
     c.dragSteps = o.value("drag_steps").toBool(c.dragSteps);
+    const QJsonObject n = o.value("notify").toObject();
+    c.notify.on = n.value("on").toBool(c.notify.on);
+    c.notify.server = n.value("server").toString(c.notify.server);
+    c.notify.topic = n.value("topic").toString();
+    c.notify.failed = n.value("failed").toBool(c.notify.failed);
+    c.notify.person = n.value("person").toBool(c.notify.person);
+    c.notify.finished = n.value("finished").toBool(c.notify.finished);
+    c.notify.reason = n.value("reason").toBool(c.notify.reason);
     return c;
 }
 
@@ -45,11 +53,15 @@ bool Config::save() const
     QJsonObject chosen;
     for (auto it = sounds.begin(); it != sounds.end(); ++it)
         chosen[it.key()] = it.value();
+    const QJsonObject n{{"on", notify.on}, {"server", notify.server}, {"topic", notify.topic}, {"failed", notify.failed},
+                        {"person", notify.person}, {"finished", notify.finished}, {"reason", notify.reason}};
     const QJsonObject o{{"host", host},           {"port", port},
                         {"api_key", apiKey},      {"cycle_delay", cycleDelay},
                         {"poll_interval", pollInterval}, {"sound", sound},
                         {"autostart_server", autostartServer}, {"drag_steps", dragSteps},
-                        {"failure_pictures", failurePictures}, {"sound_volume", soundVolume}, {"sounds", chosen}};
+                        {"failure_pictures", failurePictures}, {"sound_volume", soundVolume}, {"sounds", chosen},
+                        {"notify", n}};
+    f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);  // it has the API key and the topic
     f.write(QJsonDocument(o).toJson());
     return true;
 }

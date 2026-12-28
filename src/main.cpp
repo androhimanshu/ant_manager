@@ -3,6 +3,7 @@
 #include "Config.h"
 #include "DeviceManager.h"
 #include "LoopRunner.h"
+#include "Notifier.h"
 #include "PageWatcher.h"
 #include "Scheduler.h"
 #include "Sound.h"
@@ -25,6 +26,17 @@ static void out(const QString &level, const QString &msg)
     std::fflush(stdout);
 }
 
+static void connectNotifier(Notifier &notifier, DeviceManager &manager, LoopRunner &runner, Scheduler &scheduler)
+{
+    QObject::connect(&runner, &LoopRunner::runEnded, &notifier, &Notifier::loopEnded);
+    QObject::connect(&runner, &LoopRunner::personNeeded, &notifier, [&](const QString &serial) {
+        const auto d = manager.get(serial);
+        notifier.personNeeded(serial, d ? d->title() : serial, runner.status(serial).value("loop").toString());
+    });
+    QObject::connect(&notifier, &Notifier::failed, &manager, [&manager](const QString &m) { emit manager.logMessage("fault", m); });
+    QObject::connect(&scheduler, &Scheduler::notStarted, &notifier, &Notifier::loopNotStarted);
+}
+
 static int runHeadless(QCoreApplication &app, Config cfg)
 {
     DeviceManager manager;
@@ -34,6 +46,9 @@ static int runHeadless(QCoreApplication &app, Config cfg)
     runner.setFailurePictures(cfg.failurePictures);
     ApiServer server(&manager, &runner);
     Scheduler scheduler(&manager, &runner);
+    Notifier notifier;
+    notifier.configure(cfg.notify);
+    connectNotifier(notifier, manager, runner, scheduler);
     Sound::configure(cfg.sounds, cfg.soundVolume);
 
     QObject::connect(&manager, &DeviceManager::logMessage, &app, [](const QString &l, const QString &m) { out(l, m); });
@@ -137,7 +152,9 @@ int main(int argc, char *argv[])
     LoopRunner runner(&manager);
     ApiServer server(&manager, &runner);
     Scheduler scheduler(&manager, &runner);
-    MainWindow window(&manager, &server, &runner);
+    Notifier notifier;
+    connectNotifier(notifier, manager, runner, scheduler);
+    MainWindow window(&manager, &server, &runner, &notifier);
     QObject::connect(&scheduler, &Scheduler::notStarted, &window, &MainWindow::loopNotStarted);
     window.show();
     scheduler.begin();

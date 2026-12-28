@@ -174,6 +174,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/Loop.*` | Loops, their steps and their files |
 | `src/LoopRunner.*` | Runs loops |
 | `src/ApiServer.*` | HTTP server and routes |
+| `src/Notifier.*` | Messages to people's own phones, sent to an ntfy server |
 | `src/Schedule.*` | When loops start by themselves, and the file with it |
 | `src/Scheduler.*` | Looks at the clock every 2 seconds and starts what is due. Holds `schedule.json.lock`, so that only one Ant Manager does |
 | `src/IpHistory.*` | The public addresses that loops stored |
@@ -188,6 +189,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/LoopsDialog.*` | Loops window |
 | `src/ui/RunLoopDialog.*` | Chooses a loop and the phones to run it on |
 | `src/ui/SoundPicker.*` | Chooses a built-in sound or a file, in the settings and in a loop |
+| `src/ui/NotifyDialog.*` | Window to set up phone notifications |
 | `src/ui/ScheduleDialog.*` | SCHEDULE window |
 | `src/ui/IpHistoryDialog.*` | IP history window |
 | `src/ui/RunHistoryDialog.*` | Run history window |
