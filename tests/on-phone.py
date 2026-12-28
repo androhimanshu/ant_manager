@@ -178,6 +178,27 @@ class Phone:
             self.check("the tab is gone", all(t["url"] != own for t in now), len(now))
             self.check("the others are still open", {t["id"] for t in before} <= {t["id"] for t in now}, len(now))
 
+    def tab_ids(self):
+        """Tabs of their own for addresses with a tab ID, which are closed by it."""
+        first, second = PAGE + "&first", PAGE + "&second"
+        by_id = lambda kind, name: {"type": kind, "from": "id", "text": name, "seconds": 15}
+        self.save("Tab IDs", [
+            OPEN,
+            {**OPEN, "text": first, "tab_id": "first"},
+            {**OPEN, "text": second, "tab_id": "second"},
+            by_id("tab", "first"),
+            {"type": "wait_page", "text": first, "seconds": 10},
+            by_id("close_tab", "second"),
+            {"type": "wait_page", "text": first, "seconds": 5},  # still the open one
+            by_id("close_tab", "first"),
+        ])
+        before = {t["id"] for t in self.open_tabs() if ":8123/" not in t["url"]}
+        rounds, doing = self.run("Tab IDs", 2)
+        if self.finished("Tabs with IDs", rounds, doing):
+            now = self.open_tabs()
+            self.check("both are closed", all(t["url"] not in (first, second) for t in now), len(now))
+            self.check("the others are still open", before <= {t["id"] for t in now}, len(now))
+
     def keyboard(self):
         """Scrolls while the keyboard is open, which covers the place where swipes usually start."""
         self.save("Keyboard", [
@@ -419,6 +440,7 @@ def main():
         phone.variables()
         phone.tabs()
         phone.close_tab()
+        phone.tab_ids()
         phone.keyboard()
         phone.loops()
         phone.serial_no()

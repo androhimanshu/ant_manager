@@ -606,12 +606,35 @@ LoopRunner::Result LoopRunner::tapArea(Run &run, const LoopStep &step, QString *
     return tap({element.value("x").toInt(), element.value("y").toInt()});  // where Chromium knows that it can be tapped
 }
 
+int LoopRunner::tabOf(const QString &serial, const QString &id) const
+{
+    QMutexLocker l(&m_lock);
+    return m_tabs.value(serial).value(id.trimmed().toLower(), -1);
+}
+
+void LoopRunner::setTab(const QString &serial, const QString &id, int tab)
+{
+    QMutexLocker l(&m_lock);
+    if (tab < 0)
+        m_tabs[serial].remove(id.trimmed().toLower());
+    else
+        m_tabs[serial][id.trimmed().toLower()] = tab;
+}
+
 LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString *error)
 {
     QHash<QString, QString> params{{"number", QString::number(step.index)}};
     if (step.isTabText())
         params = {{"text", step.text}, {"index", QString::number(step.index)}};
     int status = 0;
+    if (step.isTabId()) {
+        const int tab = tabOf(run.serial, step.text);
+        if (tab < 0) {
+            *error = "no tab was opened with the ID \"" + step.text.trimmed() + "\" on this phone";
+            return Result::Failed;
+        }
+        params = {{"id", QString::number(tab)}};
+    }
     if (step.isOpenTab()) {  // asked now, as the page that was reported last can be of the tab before
         const QJsonObject r = m_manager->touch(run.serial, "tabs", {}, "loop", &status);
         if (!r.value("ok").toBool()) {
@@ -630,10 +653,16 @@ LoopRunner::Result LoopRunner::switchTab(Run &run, const LoopStep &step, QString
     const QJsonObject r = m_manager->touch(run.serial, step.type, params, "loop", &status);
     if (!r.value("ok").toBool()) {
         *error = r.value("error").toString();
+        if (step.isTabId() && error->startsWith("there is no such tab")) {
+            *error = "the tab with the ID \"" + step.text.trimmed() + "\" is no longer open";
+            setTab(run.serial, step.text, -1);
+        }
         return Result::Failed;
     }
     run.switched = true;
     const bool closes = step.type == "close_tab";
+    if (closes && step.isTabId())
+        setTab(run.serial, step.text, -1);
     // The next steps need the new page, and not the one before.
     static const QRegularExpression rx(", id (\\d+)$");
     const int id = rx.match(r.value("reply").toString()).captured(1).toInt();
@@ -1130,25 +1159,34 @@ LoopRunner::Result LoopRunner::open(Run &run, const LoopStep &step, QString *err
         } while (sleep(run, 50) && t.elapsed() < seconds * 1000);
         return false;
     };
-    // Go back to the loop's own tab, or a new one could be opened in every round.
-    if (run.switched && run.tab >= 0) {
+    // Go back to the loop's own tab, or the one with the id, or a new one could be opened in every round.
+    const bool hasId = !step.tabId.trimmed().isEmpty();
+    int tab = hasId ? tabOf(run.serial, step.tabId) : run.tab;
+    if (tab >= 0 && (hasId || run.switched)) {
         int status = 0;
-        const QJsonObject r = m_manager->touch(run.serial, "tab", {{"id", QString::number(run.tab)}}, "loop", &status);
-        if (r.value("ok").toBool())  // it can have been closed
-            waitUntil(5, [&](const Page &p) { return p.tab == run.tab; });
+        const QJsonObject r = m_manager->touch(run.serial, "tab", {{"id", QString::number(tab)}}, "loop", &status);
+        const bool shown = r.value("ok").toBool() && waitUntil(5, [&](const Page &p) { return p.tab == tab; });
+        if (hasId && !shown)  // it can have been closed
+            tab = -1;
     }
-    run.switched = false;
+    run.switched = hasId;
     run.donePage.clear();
-    if (!m_manager->openUrl(run.serial, kBlank, run.tab, error))
+    const bool newTab = hasId && tab < 0;
+    const int before = m_manager->get(run.serial).value_or(Device{}).page.tab;
+    if (!m_manager->openUrl(run.serial, kBlank, tab, error, newTab))
         return Result::Failed;
     // Chromium may have to start first.
-    if (!waitUntil(15, [&](const Page &p) { return p.url == kBlank; })) {
+    if (!waitUntil(15, [&](const Page &p) { return p.url == kBlank && (!newTab || p.tab != before); })) {
         *error = "Chromium did not open. Is the phone unlocked, and is it the build that reports its page?";
         return Result::Failed;
     }
     if (const auto d = m_manager->get(run.serial))
-        run.tab = d->page.tab;
-    if (!m_manager->openUrl(run.serial, step.text, run.tab, error))
+        tab = d->page.tab;
+    if (hasId)
+        setTab(run.serial, step.tabId, tab);
+    else
+        run.tab = tab;
+    if (!m_manager->openUrl(run.serial, step.text, tab, error))
         return Result::Failed;
     // The title is set when the new page arrives. Until then it is empty, still that of the
     // blank page, or the address. The address stays if the page has no title.

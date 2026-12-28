@@ -331,6 +331,11 @@ QWidget *LoopsDialog::buildStepForm()
     m_tabBy = new QComboBox;
     m_tabBy->addItem("Address or title", "text");
     m_tabBy->addItem("Its number", "number");
+    m_tabBy->addItem("The ID you gave it", "id");
+    m_tabId = new QLineEdit;
+    m_tabId->setMaxLength(LoopStep::kMaxTabId);
+    m_tabId->setPlaceholderText("optional, such as news");
+    m_tabId->setToolTip("Opens the address in a tab of its own, which other steps can switch to or close with this ID");
     m_compare = new QComboBox;
     const std::pair<const char *, const char *> comparisons[] = {
         {"is equal to", "is"}, {"is not equal to", "not"}, {"is less than", "less"}, {"is more than", "more"},
@@ -375,6 +380,7 @@ QWidget *LoopsDialog::buildStepForm()
     m_form->addRow("Condition", m_compare);
     m_form->addRow("Find by", m_tabBy);
     m_form->addRow("Text", m_text);
+    m_form->addRow("Tab ID", m_tabId);
     m_form->addRow("ID", m_id);
     m_inner = new QComboBox;
     m_inner->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -403,6 +409,7 @@ QWidget *LoopsDialog::buildStepForm()
         });
     connect(m_text, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
     connect(m_label, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
+    connect(m_tabId, &QLineEdit::textEdited, this, &LoopsDialog::readStep);
     connect(new QShortcut(Qt::Key_F2, this), &QShortcut::activated, this, [this] {
         if (m_label->isVisible()) {
             m_label->setFocus();
@@ -1056,6 +1063,7 @@ void LoopsDialog::showStep()
     m_seconds->setRange(0, s.maxSeconds());
     m_seconds->setValue(s.seconds);
     m_onFail->setCurrentIndex(m_onFail->findData(s.onFail));
+    m_tabId->setText(s.tabId);
     m_label->setText(s.label);
     m_label->setPlaceholderText(s.defaultName(true));
     m_loading = false;
@@ -1076,7 +1084,8 @@ void LoopsDialog::showStep()
     m_form->setRowVisible(m_inner, t == "loop");
     m_insert->setVisible(text);
     m_form->setRowVisible(m_tabBy, tab);
-    m_form->setRowVisible(m_index, t == "tap" || (tab && !s.isOpenTab()));
+    m_form->setRowVisible(m_tabId, t.startsWith("open"));
+    m_form->setRowVisible(m_index, t == "tap" || (tab && !s.isOpenTab() && !s.isTabId()));
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_index)))
         l->setText(s.isTabNumber() ? "Number" : "Match");
     m_index->setToolTip(s.isTabNumber() ? "Its place in the tab overview. It changes when tabs are opened, closed or moved."
@@ -1099,7 +1108,7 @@ void LoopsDialog::showStep()
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
-    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || (tab && !s.isOpenTab()) || t == "wait_text" || (any && s.isRead())
+    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || (tab && !s.isOpenTab() && !s.isTabId()) || t == "wait_text" || (any && s.isRead())
                        || (any && s.looksAtPage()));
     m_pick->setText(tab ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
     m_pick->setToolTip(tab ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
@@ -1129,6 +1138,10 @@ void LoopsDialog::labelText(const LoopStep &s)
         example = "example.com, example.org";
         tip = "One or more sites, separated by commas. Parts such as m.example.com are included.\n"
               "{random_site} is the site that Open a random address chose.";
+    } else if (s.isTabId()) {
+        label = "Tab ID";
+        example = "news";
+        tip = "The Tab ID of the Open an address step that opened it";
     } else if (s.isTab()) {
         example = "example.com";
         tip = "A part of the address or title of the tab";
@@ -1205,6 +1218,7 @@ void LoopsDialog::readStep()
     s.key = m_key->currentData().toString();
     s.seconds = m_seconds->value();
     s.onFail = m_onFail->currentData().toString();
+    s.tabId = m_tabId->text();
     s.label = m_label->text();
     m_label->setPlaceholderText(s.defaultName(true));
     refreshStepList();

@@ -107,7 +107,7 @@ private:
     int m_followed = -1;     // the running row that was last scrolled to
 
     QListWidget *m_names, *m_steps;
-    QLineEdit *m_label, *m_name, *m_text, *m_id, *m_variable, *m_popups;
+    QLineEdit *m_label, *m_name, *m_text, *m_id, *m_tabId, *m_variable, *m_popups;
     QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_width, *m_height, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;
     QCheckBox *m_forever;

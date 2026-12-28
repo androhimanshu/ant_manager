@@ -556,14 +556,16 @@ bool DeviceManager::runInput(const QString &serial, const QString &busyText, con
     return false;
 }
 
-bool DeviceManager::openUrl(const QString &serial, const QString &url, int tab, QString *error)
+bool DeviceManager::openUrl(const QString &serial, const QString &url, int tab, QString *error, bool newTab)
 {
     // Chromium reuses the tab that it opened for the same application id, but
     // only until text is typed in it. After that, it has to be told which tab.
     // It checks the address too, so that no other tab is ever overwritten.
     QString reuse;
     const auto d = get(serial);
-    if (d && tab >= 0 && d->page.tab == tab)
+    if (newTab)
+        reuse = " --ez create_new_tab true";
+    else if (d && tab >= 0 && d->page.tab == tab)
         reuse = QString(" --ei REUSE_TAB_MATCHING_ID %1 --es REUSE_TAB_ORIGINAL_URL ").arg(tab) + Touch::quoted(d->page.url);
     return runInput(serial, "Opening a page…",
                     "am start -a android.intent.action.VIEW -p org.chromium.chrome"

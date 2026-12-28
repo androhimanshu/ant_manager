@@ -19,7 +19,7 @@ struct LoopStep {
     static const QStringList kChecks;
     // text, add, list, command, page: where set gets the value from
     static const QStringList kSources;
-    static const QStringList kTabBy;  // text, number, current: how tab and close_tab find the tab. current: only close_tab
+    static const QStringList kTabBy;  // text, number, id, current: how tab and close_tab find the tab. id: see tabId. current: only close_tab
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
@@ -39,8 +39,9 @@ struct LoopStep {
     QString from = "text";    // set: one of kSources. tab, close_tab: one of kTabBy
     QString compare = "is";   // if variable: one of Variables::comparisons()
     QString onFail = "stop";
+    QString tabId;            // open, open_random: people's own name for the tab, which then is one of its own. Can be empty
     QString label;            // a name of its own for people. Empty = defaultName()
-    static constexpr int kMaxLabel = 60;
+    static constexpr int kMaxLabel = 60, kMaxTabId = 60;
 
     // if, else, end_if: they decide which of the other steps run.
     bool isBlock() const { return type == "if" || type == "else" || type == "end_if"; }
@@ -73,7 +74,8 @@ struct LoopStep {
     bool isTab() const { return type == "tab" || type == "close_tab"; }
     bool isTabNumber() const { return isTab() && from == "number"; }
     bool isOpenTab() const { return type == "close_tab" && from == "current"; }  // the one that is shown
-    bool isTabText() const { return isTab() && !isTabNumber() && !isOpenTab(); }
+    bool isTabId() const { return isTab() && from == "id"; }  // the text is the id
+    bool isTabText() const { return isTab() && !isTabNumber() && !isOpenTab(); }  // or an id
     bool isCommand() const
     {
         return type == "command" || (type == "if" && check == "command") || (type == "set" && from == "command");

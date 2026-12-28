@@ -296,6 +296,47 @@ void LoopsTest::closeOpenTab()
     QVERIFY2(calls[0].startsWith("close_tab id="), qPrintable(calls[0]));
 }
 
+void LoopsTest::tabsWithIds()
+{
+    auto openIn = [](const QString &url, const QString &id) {
+        LoopStep s = step("open", url);
+        s.tabId = id;
+        return s;
+    };
+    auto byId = [](const QString &type, const QString &id) {
+        LoopStep s = step(type, id);
+        s.from = "id";
+        return s;
+    };
+    const QString news = "https://news.test/", mail = "https://mail.test/", again = "https://news.test/2";
+    const Outcome o = run(*m_runner, loopOf({step("open", kPage), openIn(news, "news"), set("which", "mail"), openIn(mail, "{which}"),
+                                             byId("tab", " NEWS "), set("a", "{url}"),
+                                             openIn(again, "news"), set("b", "{url}"),  // in the same tab
+                                             byId("close_tab", "{which}"), set("c", "{url}"),
+                                             step("open", kPage),  // in the loop's own tab
+                                             byId("close_tab", "news"), byId("close_tab", "news")}));
+    QCOMPARE(o.error, QString());
+    QCOMPARE(o.results.mid(0, 12), QStringList(12, "done"));
+    QCOMPARE(o.results[12], QString("failed"));
+    QVERIFY2(o.doing.contains("no tab was opened with the ID"), qPrintable(o.doing));
+    QCOMPARE(o.variables["a"], news);
+    QCOMPARE(o.variables["b"], again);
+    QCOMPARE(o.variables["c"], again);  // the tab with the other id was closed, not the open one
+    const QStringList calls = FakePhones::calls("FAKE1");
+    QCOMPARE(calls.filter("new tab").size(), 2);
+    QCOMPARE(calls.filter("close_tab"), QStringList({"close_tab id=101", "close_tab id=100"}));
+    QVERIFY(calls.contains("tab id=5"));
+
+    // Another loop finds the tab too. If someone closed it, opening gets a new one and closing says so.
+    QCOMPARE(run(*m_runner, loopOf({openIn(news, "news")})).results, QStringList("done"));
+    QCOMPARE(run(*m_runner, loopOf({byId("tab", "news")})).results, QStringList("done"));
+    LoopStep close = step("close_tab");
+    close.from = "current";
+    const Outcome gone = run(*m_runner, loopOf({close, byId("close_tab", "news")}));
+    QCOMPARE(gone.results, QStringList({"done", "failed"}));
+    QVERIFY2(gone.doing.contains("no longer open"), qPrintable(gone.doing));
+}
+
 // Or every round would leave another tab.
 void LoopsTest::openGoesBackToItsTab()
 {

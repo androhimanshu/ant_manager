@@ -65,6 +65,10 @@ void VariablesTest::stepsAreStored()
     LoopStep closeOpen = close;
     closeOpen.text.clear();
     closeOpen.from = "current";
+    LoopStep named = step("open", "https://example.com/{a}");
+    named.tabId = "news {round}";
+    LoopStep closeNamed = step("close_tab", "news");
+    closeNamed.from = "id";
     LoopStep area = step("tap_area");
     area.x = 5;
     area.width = area.height = 20;
@@ -75,7 +79,7 @@ void VariablesTest::stepsAreStored()
     LoopStep ifId = byId;
     ifId.type = "if";
     ifId.check = "not_element";
-    for (const LoopStep &s : {ifId, byId, area, step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, close, closeNumber, closeOpen, ifVariable("a", "is", "{b}"), ifVariable("a", "not", ""),
+    for (const LoopStep &s : {ifId, byId, area, step("rerun", "", 7), step("loop", "My {loop}"), tab, byNumber, close, closeNumber, closeOpen, named, closeNamed, ifVariable("a", "is", "{b}"), ifVariable("a", "not", ""),
                               step("wait_battery", "50"), step("wait_captcha"), step("stop"), set("a", "Total:", "page")}) {
         const LoopStep back = LoopStep::fromJson(s.toJson());
         QCOMPARE(back.toJson(), s.toJson());
@@ -97,6 +101,12 @@ void VariablesTest::wrongStepsAreRefused()
     tab.index = 1;
     tab.from = "current";  // only for closing
     QVERIFY(!tab.problem().isEmpty());
+    LoopStep named = step("open", "https://example.com");
+    named.tabId = QString(61, 'a');
+    QVERIFY(!named.problem().isEmpty());
+    LoopStep noId = step("close_tab");
+    noId.from = "id";
+    QVERIFY(!noId.problem().isEmpty());
     QVERIFY(!ifVariable("a", "equals", "1").problem().isEmpty());
     LoopStep bad = step("tap_element");
     for (const char *id : {"", "1f0c9a3", "1F0C9A3E", "1f0c9a3e-0", "1f0c9a3e; reboot", "1f0c9a3e\n"}) {

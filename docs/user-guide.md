@@ -278,6 +278,21 @@ To switch by position, set **Find by** to **Its number**: 1 is the first tab in 
 
 **Switch to a tab** finds only tabs that are open: the incognito ones if you are in incognito, else the others. Prefer the address, as numbers change when tabs are opened or closed. A tab that wasn't used for a while loads again, so add a **Wait for** step. The next **Open an address** goes back to the loop's own tab first. This step needs a Chromium build with the `TAB` command.
 
+**Tab ID** in **Open an address** and **Open a random address** gives the tab a name of your own, such as `news`. Leave it empty if you don't need it.
+
+```text
+1.  Open https://example.com in the tab "news"
+2.  Open https://example.org in the tab "mail"
+3.  Switch to the tab with ID "news"
+4.  Close the tab with ID "mail"
+```
+
+- An address with a tab ID opens in a tab of its own. Without one, each address replaces the one before in the loop's tab.
+- To switch to the tab or close it, set **Find by** to **The ID you gave it**. It is still the same tab when its page, title or place changes.
+- Opening another address with the same ID uses the same tab again, if it is still open.
+- Capitals don't matter, and variables work: with `page {round}`, every round has its own tab. Close those, or they add up.
+- Each phone has its own IDs. All loops share them, and Ant Manager forgets them when it closes. The tabs then stay open. It also can't know if you clear Chromium's data: restart it then.
+
 **Close a tab** closes one tab, without asking. It finds the tab in the same way.
 
 - **The open tab** closes the one that is shown, whatever its address. That can be the loop's own tab, or one that a tap opened.

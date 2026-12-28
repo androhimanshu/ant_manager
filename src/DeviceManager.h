@@ -51,7 +51,8 @@ public:
                       const QString &source, int *status);
     // Shows a page in Chromium without waiting for it to load. Loads it in the
     // given tab if that is the one that is open.
-    bool openUrl(const QString &serial, const QString &url, int tab, QString *error);
+    // tab: the one to use, if it is shown. newTab: always opens another one, which later calls leave alone.
+    bool openUrl(const QString &serial, const QString &url, int tab, QString *error, bool newTab = false);
     // Presses back or enter, if Chromium is in front.
     bool pressKey(const QString &serial, const QString &key, QString *error);
     // Fetches the public IP, retrying for up to waitSeconds while the network comes up.

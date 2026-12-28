@@ -56,8 +56,16 @@ def reply(text):
 def start(args):
     url = args[args.index("-d") + 1]
     note("open " + url)
+    tab, opened = OWN_TAB, read("opened", [])
+    if "create_new_tab" in args:
+        tab = 100 + len(opened)
+        note("new tab %d" % tab)
+        opened.append([tab, url, ""])
+    elif "REUSE_TAB_MATCHING_ID" in args:
+        tab = int(args[args.index("REUSE_TAB_MATCHING_ID") + 1])
+    write("opened", [[t[0], url if t[0] == tab else t[1], t[2]] for t in opened])
     # As on some phones, the title stays that of the blank page until the new one arrives.
-    show(url, "about:blank")
+    show(url, "about:blank", tab)
     if url != "about:blank":
         write("tapped", 0)
         write("popups", ["No thanks", "Close offer"] if "popup" in url else [])
@@ -72,15 +80,15 @@ def start(args):
             os.dup2(quiet, stream)
         time.sleep(0.4)
         address = url.split("://")[1].rstrip("/")
-        show(url, address)  # for a moment, or for good if the page has no title
+        show(url, address, tab)  # for a moment, or for good if the page has no title
         time.sleep(0.3)
         if "untitled" not in url:
-            show(url, "Checker")
+            show(url, "Checker", tab)
 
 
 def tabs():
     closed = read("closed", [])
-    return [t for t in TABS if t[0] not in closed]
+    return [t for t in TABS + [tuple(t) for t in read("opened", [])] if t[0] not in closed]
 
 
 def switch(extras, text, close=False):
@@ -92,6 +100,8 @@ def switch(extras, text, close=False):
         found = TABS[int(extras["number"]) - 1:][:1]
     else:
         found = [t for t in TABS if text.lower() in (t[1] + " " + t[2]).lower()][int(extras.get("index", 1)) - 1:]
+    if not found and "id" in extras:
+        return reply("error: there is no such tab, %d are open" % len(TABS))
     if not found:
         return reply('error: no open tab has "%s" in its address or title' % text)
     tab, url, title = found[0]

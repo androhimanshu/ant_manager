@@ -577,6 +577,29 @@ void WindowTest::closeOpenTab()
     QVERIFY(button("PICK FROM OPEN TABS")->isVisible());
 }
 
+void WindowTest::tabId()
+{
+    auto field = [this](const QString &placeholder) {
+        for (QLineEdit *e : m_dialog->findChildren<QLineEdit *>())
+            if (e->isVisible() && e->placeholderText() == placeholder)
+                return e;
+        return static_cast<QLineEdit *>(nullptr);
+    };
+    add("Open an address");
+    QVERIFY(field("optional, such as news"));
+    QTest::keyClicks(field("optional, such as news"), "mail");
+    QCOMPARE(m_steps->item(0)->text(), QString("Open https:// in the tab \"mail\""));
+    add("Close a tab");
+    QVERIFY(!field("optional, such as news"));
+    for (QComboBox *c : m_dialog->findChildren<QComboBox *>())
+        if (c->isVisible() && c->findData("current") >= 0)
+            c->setCurrentIndex(c->findData("id"));
+    QVERIFY(field("news"));
+    QVERIFY(!button("PICK FROM OPEN TABS")->isVisible());
+    QTest::keyClicks(field("news"), "mail");
+    QCOMPARE(m_steps->item(1)->text(), QString("Close the tab with ID \"mail\""));
+}
+
 void WindowTest::ifId()
 {
     add("If an element ID appears");

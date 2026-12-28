@@ -69,6 +69,10 @@ private:
     // Taps a random point in the area, or in the element that is there now.
     Result tapArea(Run &run, const LoopStep &step, QString *error);
     Result switchTab(Run &run, const LoopStep &step, QString *error);  // or closes it
+    // The tabs that steps opened with an id of their own, on each phone. -1 = none. They are kept
+    // after the loop, so that other loops and tests of single steps find them too.
+    int tabOf(const QString &serial, const QString &id) const;
+    void setTab(const QString &serial, const QString &id, int tab);
     Result storeIp(Run &run, QString *error);
     // What the page shows after the text of the step, or to the right of it.
     Result readPage(Run &run, const LoopStep &step, QString *error, QString *value);
@@ -105,6 +109,7 @@ private:
     QMap<QString, std::shared_ptr<Run>> m_runs;  // running
     QMap<QString, QJsonObject> m_status;
     QMap<QString, QList<LoopStep>> m_steps;
+    QMap<QString, QMap<QString, int>> m_tabs;  // see tabOf()
     QMap<QString, QString> m_output;
     QMap<QString, Variables::Map> m_variables;
     QThreadPool m_pool;
