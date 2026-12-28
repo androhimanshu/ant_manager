@@ -19,6 +19,7 @@ public:
     explicit StepList(QWidget *parent = nullptr);
     ~StepList() override;
     bool isDragging() const { return m_dragging; }
+    void setCanDrag(bool on);
 
 protected:
     void mousePressEvent(QMouseEvent *e) override;
@@ -45,6 +46,7 @@ private:
     QList<double> m_shift;            // how far each row is drawn from there; empty when nothing moves
     int m_pressed = -1;               // the row under the mouse button
     QPoint m_pressPos, m_mouse;
+    bool m_canDrag = true;
     bool m_dragging = false;
     bool m_dragged = false;  // since the button was pressed, even if that has been cancelled
     int m_first = 0, m_count = 0;  // the lifted rows, also while they settle

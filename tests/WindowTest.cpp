@@ -271,6 +271,45 @@ void WindowTest::clicksStillSelect()
     QCOMPARE(m_steps->currentRow(), 4);
 }
 
+void WindowTest::dragCanBeTurnedOff()
+{
+    auto box = [&]() -> QCheckBox * {
+        for (QCheckBox *b : m_dialog->findChildren<QCheckBox *>())
+            if (b->text() == "Drag steps")
+                return b;
+        return nullptr;
+    };
+    QVERIFY(box());
+    QVERIFY(box()->isChecked());
+    addExample();
+    box()->click();
+    press(at(0));
+    move(at(1));
+    move(at(3));
+    QVERIFY(!m_steps->isDragging());
+    release(at(3));
+    QCOMPARE(list(), kExample);
+    QCOMPARE(m_steps->currentRow(), 0);  // nor are the steps on the way selected
+    button("DOWN")->click();
+    QCOMPARE(list(), "Press Wait If Swipe Tap Else End Rerun");
+    QVERIFY(!Config::load().dragSteps);
+    cleanup();
+    init();  // the window is made anew, and still knows it
+    QVERIFY(!box()->isChecked());
+    addExample();
+    press(at(0));
+    move(at(3));
+    QVERIFY(!m_steps->isDragging());
+    release(at(3));
+    box()->click();
+    QVERIFY(Config::load().dragSteps);
+    press(at(0));
+    move(at(3));
+    QVERIFY(m_steps->isDragging());
+    release(at(3));
+    QVERIFY(list() != kExample);
+}
+
 void WindowTest::dragScrolls()
 {
     for (int i = 0; i < 60; ++i)

@@ -425,6 +425,11 @@ void MainWindow::openLoops(const QString &serial)
 {
     if (!m_loops) {
         m_loops = new LoopsDialog(m_manager, m_runner, this);
+        m_loops->setDragSteps(m_cfg.dragSteps);
+        connect(m_loops, &LoopsDialog::dragStepsChanged, this, [this](bool on) {
+            m_cfg.dragSteps = on;
+            m_cfg.save();
+        });
         m_loops->setAttribute(Qt::WA_DeleteOnClose);
     }
     if (!serial.isEmpty())

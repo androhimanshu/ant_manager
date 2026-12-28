@@ -248,8 +248,8 @@ QWidget *LoopsDialog::buildSteps()
     });
     connect(new QShortcut(Qt::Key_Insert, m_steps, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, add, &QPushButton::click);
     m_duplicate = button("DUPLICATE", "Add a copy below (Ctrl+D). An If is copied with everything in it.");
-    m_up = button("UP", "Move the step up (Alt+Up). You can also drag steps.");
-    m_down = button("DOWN", "Move the step down (Alt+Down). You can also drag steps.");
+    m_up = button("UP", "Move the step up (Alt+Up)");
+    m_down = button("DOWN", "Move the step down (Alt+Down)");
     m_remove = button("REMOVE", "Remove the step");
     connect(m_duplicate, &QPushButton::clicked, this, &LoopsDialog::duplicateStep);
     const std::pair<QKeySequence, QPushButton *> keys[] = {
@@ -259,13 +259,25 @@ QWidget *LoopsDialog::buildSteps()
     connect(m_up, &QPushButton::clicked, this, [this] { moveStep(-1); });
     connect(m_down, &QPushButton::clicked, this, [this] { moveStep(1); });
     connect(m_remove, &QPushButton::clicked, this, &LoopsDialog::removeStep);
+    m_drag = new QCheckBox("Drag steps");
+    m_drag->setToolTip("Rearrange the steps by dragging them. Without this, a click only selects a step,\n"
+                       "and UP and DOWN still move it.");
+    m_drag->setChecked(true);
+    connect(m_drag, &QCheckBox::toggled, this, [this, list](bool on) {
+        list->setCanDrag(on);
+        emit dragStepsChanged(on);
+    });
     row->addWidget(add);
+    row->addSpacing(8);
+    row->addWidget(m_drag);
     row->addStretch();
     for (QPushButton *b : {m_duplicate, m_up, m_down, m_remove})
         row->addWidget(b);
     lay->addLayout(row);
     return w;
 }
+
+void LoopsDialog::setDragSteps(bool on) { m_drag->setChecked(on); }
 
 QWidget *LoopsDialog::buildStepForm()
 {

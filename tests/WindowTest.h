@@ -37,6 +37,7 @@ private slots:
     void dragCancelled();
     void clicksStillSelect();
     void dragScrolls();
+    void dragCanBeTurnedOff();
     void duplicate();
     void keys();
     void limit();

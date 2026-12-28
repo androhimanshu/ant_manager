@@ -27,6 +27,13 @@ StepList::StepList(QWidget *parent) : QListWidget(parent)
 // The model outlives this part of the list, and reports its rows going.
 StepList::~StepList() { disconnect(model(), nullptr, this, nullptr); }
 
+void StepList::setCanDrag(bool on)
+{
+    m_canDrag = on;
+    if (!on)
+        reset();
+}
+
 double StepList::scrolled() const { return verticalScrollBar()->value(); }
 
 void StepList::mousePressEvent(QMouseEvent *e)
@@ -49,7 +56,7 @@ void StepList::mouseMoveEvent(QMouseEvent *e)
     }
     // Not for the list, which would select each row on the way.
     m_mouse = e->position().toPoint();
-    if (!m_dragging && m_pressed >= 0 && m_pressed < count()
+    if (m_canDrag && !m_dragging && m_pressed >= 0 && m_pressed < count()
         && (m_mouse - m_pressPos).manhattanLength() >= QApplication::startDragDistance())
         startDrag();
     if (m_dragging)

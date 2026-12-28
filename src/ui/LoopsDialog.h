@@ -28,8 +28,12 @@ class LoopsDialog : public QDialog
     Q_OBJECT
 public:
     LoopsDialog(DeviceManager *manager, LoopRunner *runner, QWidget *parent = nullptr);
+    void setDragSteps(bool on);  // whether dragging rearranges them
     void setDevices(const DeviceList &devices);
     void selectPhone(const QString &serial);
+
+signals:
+    void dragStepsChanged(bool on);
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -111,7 +115,7 @@ private:
     QLineEdit *m_label, *m_name, *m_text, *m_id, *m_tabId, *m_variable, *m_popups;
     QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_width, *m_height, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;
-    QCheckBox *m_forever;
+    QCheckBox *m_forever, *m_drag;
     QComboBox *m_type, *m_check, *m_from, *m_compare, *m_tabBy, *m_direction, *m_key, *m_onFail, *m_phone, *m_inner;
     SoundPicker *m_sound;
     QFormLayout *m_form;
