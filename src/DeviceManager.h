@@ -4,6 +4,7 @@
 #include "Touch.h"
 
 #include <QAtomicInt>
+#include <QImage>
 #include <QJsonObject>
 #include <QMap>
 #include <QMutex>
@@ -68,6 +69,13 @@ public:
     // A PNG picture of the phone's screen, or an error. Calls done as touchAsync() does.
     void screenshotAsync(const QString &serial, QObject *context,
                          std::function<void(const QByteArray &png, const QString &error)> done);
+    // The same as an image.
+    void pictureAsync(const QString &serial, QObject *context,
+                      std::function<void(const QImage &picture, const QString &error)> done);
+    // Taps, swipes or presses a key in whatever is in front, also outside Chromium:
+    // see Touch::pointerCommand() and Touch::keyCommand().
+    void inputAsync(const QString &serial, const QString &busyText, const QString &shellCommand, QObject *context,
+                    std::function<void(const QString &error)> done);
     void checkPublicIpAsync(const QString &serial, int waitSeconds = 0);
 
 signals:

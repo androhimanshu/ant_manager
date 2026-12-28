@@ -62,6 +62,8 @@ private slots:
     void popups();
     void ifCaptcha();
     void continueOnDashboard();
+    void liveScreen();
+    void mainWindowFits();
     void newSteps();
     void runHistory();
     void addEqual();

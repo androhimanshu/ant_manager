@@ -97,6 +97,18 @@ QString shellCommand(const QString &command, const Params &params, QString *erro
     return cmd;
 }
 
+QString pointerCommand(QPoint from, QPoint to)
+{
+    if (from == to)
+        return QString("input tap %1 %2").arg(from.x()).arg(from.y());
+    return QString("input swipe %1 %2 %3 %4 300").arg(from.x()).arg(from.y()).arg(to.x()).arg(to.y());
+}
+
+QString keyCommand(const QString &key)
+{
+    return QString("input keyevent ") + (key == "home" ? "KEYCODE_HOME" : key == "wake" ? "KEYCODE_WAKEUP" : "KEYCODE_BACK");
+}
+
 bool isElementId(const QString &text)
 {
     static const QRegularExpression rx("\\A[0-9a-f]{8}(?:-[1-9][0-9]{0,5})?\\z");

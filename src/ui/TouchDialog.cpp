@@ -1,6 +1,7 @@
 #include "TouchDialog.h"
 
 #include "../DeviceManager.h"
+#include "ScreenPicker.h"
 #include "Theme.h"
 
 #include <QCheckBox>
@@ -13,17 +14,27 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <utility>
+
 using namespace Theme;
 
+static constexpr int kPictureMs = 60;     // from one picture to asking for the next
+static constexpr int kNoPictureMs = 2000;  // after it failed
 static constexpr int kSettleMs = 1000;  // for the page to react before it is read again
 
 TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QString &title, QWidget *parent)
     : QDialog(parent), m_manager(manager), m_serial(serial)
 {
     setWindowTitle("Touch: " + title);
-    resize(640, 620);
-    auto *lay = new QVBoxLayout(this);
-    lay->setContentsMargins(16, 16, 16, 16);
+    resize(1040, 760);
+    auto *both = new QHBoxLayout(this);
+    both->setContentsMargins(16, 16, 16, 16);
+    both->setSpacing(16);
+    auto *left = new QVBoxLayout;
+    left->setSpacing(10);
+    both->addLayout(left, 1);
+    auto *lay = new QVBoxLayout;
+    both->addLayout(lay, 1);
     lay->setSpacing(10);
 
     auto button = [this](const QString &text, const QString &tip) {
@@ -33,6 +44,64 @@ TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QS
         m_controls << b;
         return b;
     };
+
+    // the phone's screen
+    m_screen = new PhoneScreen;
+    m_screen->setCursor(Qt::PointingHandCursor);
+    m_screen->setSwiping(true);
+    connect(m_screen, &PhoneScreen::clicked, this, [this](int element, QPoint p) {
+        if (element >= 0)
+            for (int i = 0; i < m_list->topLevelItemCount(); ++i)
+                if (m_list->topLevelItem(i)->data(0, Qt::UserRole + 1).toInt() == element)
+                    m_list->setCurrentItem(m_list->topLevelItem(i));
+        whenFree([this, p] { touchScreen(p, p); });
+    });
+    connect(m_screen, &PhoneScreen::swiped, this, [this](QPoint from, QPoint to) { whenFree([this, from, to] { touchScreen(from, to); }); });
+    connect(m_screen, &PhoneScreen::wheeled, this, [this](QPoint p, int up) {
+        if (m_running)
+            return;  // a wheel sends many
+        // As if a finger moved the page.
+        const int height = m_screen->pictureSize().height(), way = up > 0 ? height / 4 : -height / 4;
+        touchScreen(p, {p.x(), qBound(1, p.y() + way, height - 2)});
+    });
+    left->addWidget(m_screen, 1);
+    auto *keys = new QHBoxLayout;
+    for (const auto &[key, tip] : {std::pair{QString("back"), "Press the phone's back button"}, std::pair{QString("home"), "Show the phone's home screen"},
+                                   std::pair{QString("wake"), "Turn the screen on. This doesn't unlock the phone"}}) {
+        auto *b = new QPushButton(key.toUpper());
+        b->setToolTip(tip);
+        b->setAutoDefault(false);
+        connect(b, &QPushButton::clicked, this, [this, key = key] {
+            whenFree([this, key] { input(Touch::keyCommand(key), "Pressed " + key + "."); });
+        });
+        keys->addWidget(b);
+    }
+    keys->addStretch();
+    m_marks = new QCheckBox("Mark elements");
+    m_marks->setToolTip("Frame what can be tapped, as it was when the list was last read");
+    connect(m_marks, &QCheckBox::toggled, this, &TouchDialog::markElements);
+    keys->addWidget(m_marks);
+    left->addLayout(keys);
+    auto *speed = new QHBoxLayout;
+    m_live = new QCheckBox("Live");
+    m_live->setToolTip("Keep asking the phone for new pictures. Turn it off to save its battery");
+    m_live->setChecked(true);
+    m_rate = new QLabel;
+    m_rate->setTextFormat(Qt::PlainText);
+    m_rate->setStyleSheet("color: " + LegendDim + ";");
+    speed->addWidget(m_live);
+    speed->addWidget(m_rate, 1);
+    left->addLayout(speed);
+    m_pictureTimer = new QTimer(this);
+    m_pictureTimer->setSingleShot(true);
+    connect(m_pictureTimer, &QTimer::timeout, this, &TouchDialog::nextPicture);
+    connect(m_live, &QCheckBox::toggled, this, [this](bool on) {
+        m_seconds = 0;
+        m_sincePicture.invalidate();
+        m_rate->setText(on ? QString() : QString("Paused"));
+        if (on)
+            nextPicture();
+    });
 
     auto *top = new QHBoxLayout;
     auto *readButton = button("READ SCREEN", "List what can be tapped in Chromium");
@@ -99,7 +168,94 @@ TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QS
     lay->addWidget(m_status);
 
     read();
+    nextPicture();
 }
+
+// ---------------------------------------------------------- the phone's screen
+void TouchDialog::nextPicture()
+{
+    if (m_fetching || !m_live->isChecked())
+        return;
+    if (isMinimized()) {
+        m_pictureTimer->start(500);
+        return;
+    }
+    m_fetching = true;
+    m_manager->pictureAsync(m_serial, this, [this](const QImage &picture, const QString &error) {
+        m_fetching = false;
+        if (!m_live->isChecked())
+            return;
+        if (picture.isNull()) {
+            m_seconds = 0;
+            m_sincePicture.invalidate();
+            m_rate->setText("No picture: " + error);
+            m_pictureTimer->start(kNoPictureMs);
+            return;
+        }
+        m_screen->setPicture(QPixmap::fromImage(picture));
+        if (m_sincePicture.isValid()) {
+            const double s = m_sincePicture.elapsed() / 1000.0;
+            m_seconds = m_seconds > 0 ? 0.8 * m_seconds + 0.2 * s : s;
+            m_rate->setText(QString("%1 pictures a second").arg(1 / qMax(0.001, m_seconds), 0, 'f', 1));
+        }
+        m_sincePicture.start();
+        m_pictureTimer->start(kPictureMs);
+    });
+}
+
+bool TouchDialog::isChromium() const
+{
+    const auto d = m_manager->get(m_serial);
+    return d && d->page.known && d->page.foreground;
+}
+
+void TouchDialog::whenFree(const std::function<void()> &what)
+{
+    if (m_running)
+        m_next = what;
+    else
+        what();
+}
+
+void TouchDialog::touchScreen(QPoint from, QPoint to)
+{
+    if (!isChromium())
+        return input(Touch::pointerCommand(from, to), from == to ? QString("Tapped at %1, %2.").arg(from.x()).arg(from.y()) : QString("Swiped."));
+    if (from == to)
+        return send("tap", {{"x", QString::number(from.x())}, {"y", QString::number(from.y())}});
+    const QPoint way = to - from;
+    if (qAbs(way.x()) > qAbs(way.y())) {
+        m_status->setStyleSheet("color: " + Amber + ";");
+        m_status->setText("In Chromium, swipes only go up and down.");
+        return;
+    }
+    send("swipe", {{"direction", way.y() < 0 ? "up" : "down"}});
+}
+
+void TouchDialog::input(const QString &shellCommand, const QString &done)
+{
+    setRunning(true);
+    m_manager->inputAsync(m_serial, "Touching…", shellCommand, this, [this, done](const QString &error) {
+        m_status->setStyleSheet("color: " + (error.isEmpty() ? Legend : Amber) + ";");
+        m_status->setText(error.isEmpty() ? done : error);
+        setRunning(false);
+    });
+}
+
+void TouchDialog::markElements()
+{
+    QJsonArray visible;
+    for (int i = 0; m_marks->isChecked() && i < m_list->topLevelItemCount(); ++i) {
+        const QJsonObject e = m_list->topLevelItem(i)->data(0, Qt::UserRole).toJsonObject();
+        const bool shown = e.value("state").toString() == "visible";
+        m_list->topLevelItem(i)->setData(0, Qt::UserRole + 1, shown ? int(visible.size()) : -1);
+        if (shown)
+            visible.append(e);
+    }
+    m_screen->setElements(visible);
+}
+
+// ---------------------------------------------------------------- the list
 
 void TouchDialog::send(const QString &command, const Touch::Params &params)
 {
@@ -181,6 +337,7 @@ void TouchDialog::showElements(const QJsonArray &elements)
         item->setData(0, Qt::UserRole, e);
         item->setToolTip(0, e.value("line").toString().toHtmlEscaped());
     }
+    markElements();
     updateButtons();
 }
 
@@ -190,6 +347,12 @@ void TouchDialog::setRunning(bool running)
     for (QWidget *w : m_controls)
         w->setEnabled(!running);
     updateButtons();
+    // Once whoever called this is done.
+    if (!running && m_next)
+        QTimer::singleShot(0, this, [this] {
+            if (!m_running && m_next)
+                std::exchange(m_next, nullptr)();
+        });
 }
 
 void TouchDialog::updateButtons()

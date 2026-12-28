@@ -9,7 +9,9 @@ Ant Manager is a Linux desktop app that turns **airplane mode** on and off on ma
 - **Public IP:** shows the address websites see for each phone, and gets a new one with a single "cycle" command on most mobile networks.
 - **Many phones at once:** different phones are handled in parallel. Requests for the same phone wait their turn.
 - **Live page address:** shows which page is open in the custom Chromium build on each phone, and streams every change to other programs.
-- **Touch control:** lists what is on the screen of the custom Chromium build, and taps, swipes and types there.
+- **Touch control:** shows the phone's screen live, where you tap and swipe with the mouse. Lists what is on the screen of the custom Chromium build, and types there.
+- **Schedule:** starts loops by themselves at set times.
+- **Phone notifications:** tells your own phone when a loop fails or needs you.
 - **Loops:** saved lists of steps, such as open, tap, type and wait, that run on a phone again and again.
 - **Sounds:** different ones for success and failure, which you can change or replace with your own files.
 

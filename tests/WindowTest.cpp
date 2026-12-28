@@ -10,6 +10,8 @@
 #include "ui/ScreenPicker.h"
 #include "ui/StepDelegate.h"
 #include "ui/StepList.h"
+#include "ui/Theme.h"
+#include "ui/TouchDialog.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -28,6 +30,8 @@
 #include <QScreen>
 #include <QTest>
 #include <QTimer>
+#include <QTreeWidget>
+#include <QWheelEvent>
 
 static const QString kExample = "Wait Press If Swipe Tap Else End Rerun";
 
@@ -901,6 +905,108 @@ void WindowTest::continueOnDashboard()
     QVERIFY(m_runner->status("FAKE1").value("ok").toBool());
     QTRY_VERIFY(!shown("CONTINUE") && shown("TOGGLE") && shown("CYCLE") && shown("LOOP"));
     FakePhones::clear();
+}
+
+// The TOUCH window, where the mouse works as a finger.
+void WindowTest::liveScreen()
+{
+    QString error;
+    QVERIFY(m_manager->openUrl("FAKE1", "https://site.test/tools", -1, &error));
+    QTRY_VERIFY_WITH_TIMEOUT(m_manager->get("FAKE1")->page.foreground && m_manager->get("FAKE1")->page.title == "Checker", 10000);
+    TouchDialog dlg(m_manager.get(), "FAKE1", "Fake");
+    dlg.setStyleSheet(Theme::styleSheet());
+    dlg.show();
+    auto *screen = dlg.findChild<PhoneScreen *>();
+    auto *list = dlg.findChild<QTreeWidget *>();
+    QTRY_VERIFY(!screen->pictureSize().isEmpty() && list->topLevelItemCount() > 0);
+    const auto box = [&](const QString &text) {
+        for (QCheckBox *b : dlg.findChildren<QCheckBox *>())
+            if (b->text() == text)
+                return b;
+        qFatal("There is no box %s", qPrintable(text));
+    };
+    const auto button = [&](const QString &text) {
+        for (QPushButton *b : dlg.findChildren<QPushButton *>())
+            if (b->text() == text)
+                return b;
+        qFatal("There is no button %s", qPrintable(text));
+    };
+    const auto rate = [&] {
+        for (QLabel *l : dlg.findChildren<QLabel *>())
+            if (l->text().endsWith("pictures a second") || l->text() == "Paused")
+                return l->text();
+        return QString();
+    };
+    const auto idle = [&] { return button("SWIPE UP")->isEnabled(); };
+    const auto place = [&](int x, int y) { return screen->toWidget(QRect(x, y, 1, 1)).center().toPoint(); };
+    const auto calls = [] { return FakePhones::calls("FAKE1"); };
+    QTRY_VERIFY(rate().endsWith("pictures a second"));
+
+    // Chromium is in front, so it does the touching.
+    QTRY_VERIFY(idle());
+    FakePhones::clear();
+    box("Mark elements")->setChecked(true);
+    QTest::mouseClick(screen, Qt::LeftButton, {}, place(540, 900));
+    QCOMPARE(list->currentItem()->text(0), QString("Check transaction"));
+    QTRY_COMPARE(calls().size(), 1);
+    QVERIFY2(calls()[0].startsWith("tap 5") && calls()[0].contains(','), qPrintable(calls()[0]));
+    const QString shots = qEnvironmentVariable("ANT_SHOTS");
+    if (!shots.isEmpty())
+        dlg.grab().save(shots + "/touch.png");
+    const auto drag = [&](QPoint from, QPoint to) {
+        QTest::mousePress(screen, Qt::LeftButton, {}, from);
+        QMouseEvent move(QEvent::MouseMove, to, screen->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(screen, &move);
+        QTest::mouseRelease(screen, Qt::LeftButton, {}, to);
+    };
+    drag(place(540, 1500), place(560, 700));  // while the tap still runs: it waits
+    QTRY_COMPARE_WITH_TIMEOUT(calls().size(), 2, 10000);
+    QVERIFY(calls()[1].startsWith("swipe"));
+    QTRY_VERIFY(idle());
+    drag(place(200, 900), place(900, 950));  // Chromium has no such swipe
+    QTest::qWait(300);
+    QCOMPARE(calls().size(), 2);
+
+    const QPoint middle = place(540, 1200);
+    QWheelEvent wheel(middle, screen->mapToGlobal(middle), {}, {0, -120}, {}, {}, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(screen, &wheel);
+    QTRY_COMPARE(calls().size(), 3);
+    QVERIFY(calls()[2].startsWith("swipe"));
+
+    // Something else is in front.
+    QFile state(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.state");
+    QVERIFY(state.open(QIODevice::WriteOnly));
+    state.write(R"({"tab": 5, "foreground": false, "url": "https://site.test/tools", "title": "Checker", "incognito": false})");
+    state.close();
+    QTRY_VERIFY_WITH_TIMEOUT(!m_manager->get("FAKE1")->page.foreground, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(idle(), 10000);
+    FakePhones::clear();
+    const QPoint point = place(300, 600);
+    QTest::mouseClick(screen, Qt::LeftButton, {}, point);
+    const QPoint p = screen->toPhone(point);
+    QTRY_COMPARE(calls(), QStringList{QString("key tap %1 %2").arg(p.x()).arg(p.y())});
+    QTRY_VERIFY(idle());
+    button("WAKE")->click();
+    QTRY_COMPARE(calls().last(), QString("key keyevent KEYCODE_WAKEUP"));
+
+    // No more pictures, but it can go on.
+    box("Live")->setChecked(false);
+    QCOMPARE(rate(), QString("Paused"));
+    QTest::qWait(300);
+    QCOMPARE(rate(), QString("Paused"));
+    box("Live")->setChecked(true);
+    QTRY_VERIFY(rate().endsWith("pictures a second"));
+    dlg.close();
+    FakePhones::clear();
+}
+
+void WindowTest::mainWindowFits()
+{
+    qInfo() << "main window, at least" << m_window->minimumSizeHint();
+    const QString shots = qEnvironmentVariable("ANT_SHOTS");
+    if (!shots.isEmpty())
+        m_window->grab().save(shots + "/main.png");
+    QVERIFY(m_window->minimumSizeHint().width() <= 1280);
 }
 
 void WindowTest::newSteps()

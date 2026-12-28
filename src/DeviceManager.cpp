@@ -627,6 +627,34 @@ void DeviceManager::screenshotAsync(const QString &serial, QObject *context,
     });
 }
 
+void DeviceManager::pictureAsync(const QString &serial, QObject *context,
+                                 std::function<void(const QImage &, const QString &)> done)
+{
+    m_pool.start([this, serial, done, context = QPointer<QObject>(context)] {
+        QString error;
+        const QImage picture = QImage::fromData(Adb::screenshot(serial, &error), "PNG");
+        if (picture.isNull() && error.isEmpty())
+            error = "the phone sent a picture that can't be read";
+        QMetaObject::invokeMethod(this, [context, done, picture, error] {
+            if (context)
+                done(picture, error);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void DeviceManager::inputAsync(const QString &serial, const QString &busyText, const QString &shellCommand, QObject *context,
+                               std::function<void(const QString &)> done)
+{
+    m_pool.start([this, serial, busyText, shellCommand, done, context = QPointer<QObject>(context)] {
+        QString error;
+        runInput(serial, busyText, shellCommand, &error);
+        QMetaObject::invokeMethod(this, [context, done, error] {
+            if (context)
+                done(error);
+        }, Qt::QueuedConnection);
+    });
+}
+
 void DeviceManager::checkPublicIpAsync(const QString &serial, int waitSeconds)
 {
     m_ipPool.start([=] { checkPublicIp(serial, waitSeconds); });

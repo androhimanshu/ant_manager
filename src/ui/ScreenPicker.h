@@ -19,8 +19,10 @@ class PhoneScreen : public QWidget
 public:
     explicit PhoneScreen(QWidget *parent = nullptr);
     void setPicture(const QPixmap &picture);
+    QSize pictureSize() const { return m_picture.size(); }
     void setElements(const QJsonArray &elements);  // only those that are on the screen
     void setDrawing(bool on) { m_canDraw = on; }
+    void setSwiping(bool on) { m_canSwipe = on; }  // dragging swipes on the phone
     void setFrame(const QRect &area);              // chosen instead of an element
     void setChosen(int element, QPoint point);     // element: -1 = just a point. A null point = nothing
     QPoint toPhone(QPointF p) const;               // (-1, -1) outside the picture
@@ -30,6 +32,8 @@ signals:
     void clicked(int element, QPoint point);
     void doubleClicked();
     void drawn(QRect area);  // a frame, with the mouse
+    void swiped(QPoint from, QPoint to);
+    void wheeled(QPoint point, int up);  // up: below 0 = down. Only with setSwiping()
 
 protected:
     void paintEvent(QPaintEvent *e) override;
@@ -37,9 +41,11 @@ protected:
     void mouseReleaseEvent(QMouseEvent *e) override;
     void mouseDoubleClickEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
+    void wheelEvent(QWheelEvent *e) override;
     void leaveEvent(QEvent *e) override;
 
 private:
+    QPointF inside(QPointF p) const;  // the nearest point in the picture
     QRectF shown() const;  // where the picture is
     int elementAt(QPoint p) const;
 
@@ -48,8 +54,8 @@ private:
     QStringList m_names;
     int m_hovered = -1, m_chosen = -1;
     QPoint m_point;
-    bool m_canDraw = false, m_pressed = false, m_drawing = false;
-    QPointF m_start;
+    bool m_canDraw = false, m_canSwipe = false, m_pressed = false, m_drawing = false, m_swiping = false;
+    QPointF m_start, m_end;  // m_end: while swiping
     QRect m_frame;
 };
 

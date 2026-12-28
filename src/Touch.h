@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QJsonArray>
+#include <QPoint>
 #include <QString>
 #include <QStringList>
 
@@ -19,6 +20,10 @@ bool isInput(const QString &command);
 // Builds the phone's shell command. Returns an empty string and sets *error if
 // the parameters are not usable.
 QString shellCommand(const QString &command, const Params &params, QString *error);
+
+// Android's own input, for what is not Chromium. from == to: a tap.
+QString pointerCommand(QPoint from, QPoint to);
+QString keyCommand(const QString &key);  // back, home or wake
 
 struct Reply {
     bool ok = false;

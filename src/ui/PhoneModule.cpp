@@ -58,7 +58,7 @@ PhoneModule::PhoneModule(const QString &serial, QWidget *parent) : PanelModule(p
     m_cycle->setToolTip("Turn airplane mode on, wait, then turn it off (gets a new public IP)");
     connect(m_cycle, &QPushButton::clicked, this, [this] { emit actionRequested(m_serial, "cycle"); });
     m_touch = new QPushButton("TOUCH");
-    m_touch->setToolTip("See what is on Chromium's screen, and tap, swipe and type there");
+    m_touch->setToolTip("See the phone's screen live, and tap, swipe and type there");
     connect(m_touch, &QPushButton::clicked, this, [this] { emit touchRequested(m_serial); });
     m_loop = new QPushButton("LOOP");
     connect(m_loop, &QPushButton::clicked, this, [this] {

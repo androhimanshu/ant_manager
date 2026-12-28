@@ -14,6 +14,9 @@
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
+#include <QWheelEvent>
+
+#include <utility>
 
 using namespace Theme;
 
@@ -70,6 +73,12 @@ QRectF PhoneScreen::shown() const
         return {};
     const QSizeF size = QSizeF(m_picture.size()).scaled(this->size(), Qt::KeepAspectRatio);
     return {QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size};
+}
+
+QPointF PhoneScreen::inside(QPointF p) const
+{
+    const QRectF r = shown().adjusted(0, 0, -0.01, -0.01);
+    return {qBound(r.left(), p.x(), r.right()), qBound(r.top(), p.y(), r.bottom())};
 }
 
 QPoint PhoneScreen::toPhone(QPointF p) const
@@ -133,6 +142,12 @@ void PhoneScreen::paintEvent(QPaintEvent *)
         p.setBrush(fill);
         p.drawRect(toWidget(m_frame));
     }
+    if (m_swiping) {
+        p.setPen(QPen(QColor(Green), 3, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(m_start, m_end);
+        p.setBrush(QColor(Green));
+        p.drawEllipse(m_end, 5, 5);
+    }
     if (m_chosen < 0 && !m_point.isNull()) {  // a cross at the point
         const QPointF c = toWidget(QRect(m_point, QSize(1, 1))).center();
         for (const auto &[color, width] : {std::pair{QColor(Qt::black), 4.0}, std::pair{QColor(Green), 2.0}}) {
@@ -163,6 +178,13 @@ void PhoneScreen::mouseReleaseEvent(QMouseEvent *e)
         return;
     }
     const QPoint p = toPhone(m_start);
+    if (std::exchange(m_swiping, false)) {
+        update();
+        const QPoint to = toPhone(inside(e->position()));
+        if (to != p)
+            emit swiped(p, to);
+        return;
+    }
     emit clicked(elementAt(p), p);
 }
 
@@ -177,10 +199,14 @@ void PhoneScreen::mouseMoveEvent(QMouseEvent *e)
     if (m_pressed && m_canDraw && (m_drawing || (e->position() - m_start).manhattanLength() > 8)) {
         m_drawing = true;
         m_hovered = -1;
-        const QRectF r = shown().adjusted(0, 0, -0.01, -0.01);
-        const QPointF end(qBound(r.left(), e->position().x(), r.right()), qBound(r.top(), e->position().y(), r.bottom()));
-        const QPoint a = toPhone(m_start), b = toPhone(end);
+        const QPoint a = toPhone(m_start), b = toPhone(inside(e->position()));
         setFrame(QRect(QPoint(qMin(a.x(), b.x()), qMin(a.y(), b.y())), QPoint(qMax(a.x(), b.x()), qMax(a.y(), b.y()))));
+        return;
+    }
+    if (m_pressed && m_canSwipe && (m_swiping || (e->position() - m_start).manhattanLength() > 8)) {
+        m_swiping = true;
+        m_end = inside(e->position());
+        update();
         return;
     }
     const QPoint p = toPhone(e->position());
@@ -190,6 +216,15 @@ void PhoneScreen::mouseMoveEvent(QMouseEvent *e)
     m_hovered = over;
     setToolTip(over < 0 ? QString() : m_names[over].toHtmlEscaped());
     update();
+}
+
+void PhoneScreen::wheelEvent(QWheelEvent *e)
+{
+    const QPoint p = toPhone(e->position());
+    if (!m_canSwipe || p.x() < 0 || e->angleDelta().y() == 0)
+        return e->ignore();
+    e->accept();
+    emit wheeled(p, e->angleDelta().y());
 }
 
 void PhoneScreen::leaveEvent(QEvent *)

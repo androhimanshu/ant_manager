@@ -184,7 +184,31 @@ After Chromium starts, it can take about 2 seconds for the address to appear. Pa
 
 ## Touch control
 
-**TOUCH** opens a window that shows what can be tapped in Chromium on that phone. It works only with the custom Chromium build that has touch commands, and Chromium must be open on the phone's screen.
+**TOUCH** opens a window with the phone's screen on the left, and what can be tapped in Chromium on the right.
+
+### Live screen
+
+The mouse works as a finger on the picture:
+
+| Mouse | On the phone |
+|---|---|
+| Click | Taps there |
+| Drag | Swipes. In Chromium, swipes go only up and down, and Chromium decides how far. |
+| Wheel | Moves the page |
+| BACK, HOME, WAKE | Presses the key. WAKE turns the screen on, but doesn't unlock the phone. |
+
+While the custom Chromium build is in front, Chromium does the tapping and swiping, as in loops. Everywhere else, such as on the home screen, Android's own `input` command does it. To type, use **TYPE** on the right, not the phone's keyboard in the picture. It only works in Chromium.
+
+- **It is a series of pictures, not a video.** The number per second is shown below it, and depends on the phone. There is no sound.
+- Untick **Live** to stop it, as it uses the phone's battery and processor. It also stops while the window is minimized. Nothing is saved.
+- **Mark elements** frames what is in the list, as it was when the list was last read.
+- Some apps, such as those of banks, don't allow pictures. The screen is black then.
+- A click while a command is running waits for it. Only the last one is kept.
+- You can watch a loop with it. Clicks then get in its way.
+
+### List of elements
+
+This works only with the custom Chromium build that has touch commands, and Chromium must be open on the phone's screen.
 
 | Control | What it does |
 |---|---|

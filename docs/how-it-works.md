@@ -38,7 +38,8 @@ This guide is for anyone who wants to understand or change the code.
 | Name and version | `getprop` for `ro.product.manufacturer`, `ro.product.model`, `ro.build.version.release` and `ro.build.version.sdk` |
 | Battery | `dumpsys battery` |
 | Open page | `adb forward tcp:0 localabstract:org.chromium.chrome_page` |
-| Picture of the screen | `exec-out screencap -p` |
+| Picture of the screen, also the live one | `exec-out screencap -p` |
+| Touching outside Chromium, in the TOUCH window | `input tap`, `input swipe`, `input keyevent` |
 | Touch commands | `am broadcast -a org.chromium.chrome.browser.TAP` and `LIST`, `FIND`, `AT`, `SWIPE`, `TYPE` |
 
 `cmd connectivity airplane-mode` needs Android 10 or later. There is deliberately no fallback that uses root or older methods.
@@ -185,7 +186,7 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/NetworkView.*` | Network map: layout, laptop, wires |
 | `src/ui/PhoneModule.*` | One phone's box |
 | `src/ui/Widgets.*` | Phone icon, IP display, panel background |
-| `src/ui/TouchDialog.*` | Touch control window |
+| `src/ui/TouchDialog.*` | Touch control window, with the live screen: it asks for the next picture once the last one has arrived |
 | `src/ui/LoopsDialog.*` | Loops window |
 | `src/ui/RunLoopDialog.*` | Chooses a loop and the phones to run it on |
 | `src/ui/SoundPicker.*` | Chooses a built-in sound or a file, in the settings and in a loop |
