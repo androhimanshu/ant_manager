@@ -1,0 +1,3 @@
+#!/bin/sh
+# Only the size of the screen.
+echo "    init=1080x2400 440dpi cur=1080x2400 app=1080x2400"

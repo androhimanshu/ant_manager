@@ -20,7 +20,7 @@ The log on the right of the dashboard usually gives the exact reason for a probl
 Install the build tools:
 
 ```bash
-sudo apt install build-essential cmake qt6-base-dev
+sudo apt install build-essential cmake qt6-base-dev libavcodec-dev
 ```
 
 If the build still fails after a system upgrade, delete the `build` folder and run `./build.sh` again. The folder contains only generated files.

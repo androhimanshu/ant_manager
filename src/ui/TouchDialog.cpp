@@ -1,6 +1,7 @@
 #include "TouchDialog.h"
 
 #include "../DeviceManager.h"
+#include "../ScreenVideo.h"
 #include "ScreenPicker.h"
 #include "Theme.h"
 
@@ -18,8 +19,9 @@
 
 using namespace Theme;
 
-static constexpr int kPictureMs = 60;     // from one picture to asking for the next
+static constexpr int kPictureMs = 10;     // from one picture to asking for the next
 static constexpr int kNoPictureMs = 2000;  // after it failed
+static constexpr int kRetryVideoMs = 3000, kMaxRetryVideoMs = 60000;
 static constexpr int kSettleMs = 1000;  // for the page to react before it is read again
 
 TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QString &title, QWidget *parent)
@@ -47,7 +49,7 @@ TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QS
 
     // the phone's screen
     m_screen = new PhoneScreen;
-    m_screen->setCursor(Qt::PointingHandCursor);
+    m_screen->setTouching(true);
     m_screen->setSwiping(true);
     connect(m_screen, &PhoneScreen::clicked, this, [this](int element, QPoint p) {
         if (element >= 0)
@@ -61,7 +63,7 @@ TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QS
         if (m_running)
             return;  // a wheel sends many
         // As if a finger moved the page.
-        const int height = m_screen->pictureSize().height(), way = up > 0 ? height / 4 : -height / 4;
+        const int height = m_screen->screenSize().height(), way = up > 0 ? height / 4 : -height / 4;
         touchScreen(p, {p.x(), qBound(1, p.y() + way, height - 2)});
     });
     left->addWidget(m_screen, 1);
@@ -72,9 +74,11 @@ TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QS
         b->setToolTip(tip);
         b->setAutoDefault(false);
         connect(b, &QPushButton::clicked, this, [this, key = key] {
+            m_retryMs = qMin(m_retryMs, 1000);  // WAKE is what video can have been waiting for
             whenFree([this, key] { input(Touch::keyCommand(key), "Pressed " + key + "."); });
         });
         keys->addWidget(b);
+        m_keys << b;
     }
     keys->addStretch();
     m_marks = new QCheckBox("Mark elements");
@@ -84,24 +88,36 @@ TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QS
     left->addLayout(keys);
     auto *speed = new QHBoxLayout;
     m_live = new QCheckBox("Live");
-    m_live->setToolTip("Keep asking the phone for new pictures. Turn it off to save its battery");
+    m_live->setToolTip("Show the phone's screen all the time. Turn it off to save its battery");
     m_live->setChecked(true);
     m_rate = new QLabel;
     m_rate->setTextFormat(Qt::PlainText);
     m_rate->setStyleSheet("color: " + LegendDim + ";");
+    m_touching = new QCheckBox("Touch with the mouse");
+    m_touching->setToolTip("Turn it off to only watch, so that clicks on the picture do nothing");
+    m_touching->setChecked(true);
+    connect(m_touching, &QCheckBox::toggled, this, [this](bool on) {
+        m_screen->setTouching(on);
+        for (QWidget *b : std::as_const(m_keys))
+            b->setEnabled(on);
+        if (!on)
+            m_next = nullptr;
+        emit touchingChanged(on);
+    });
     speed->addWidget(m_live);
+    speed->addWidget(m_touching);
     speed->addWidget(m_rate, 1);
     left->addLayout(speed);
     m_pictureTimer = new QTimer(this);
     m_pictureTimer->setSingleShot(true);
     connect(m_pictureTimer, &QTimer::timeout, this, &TouchDialog::nextPicture);
-    connect(m_live, &QCheckBox::toggled, this, [this](bool on) {
-        m_seconds = 0;
-        m_sincePicture.invalidate();
-        m_rate->setText(on ? QString() : QString("Paused"));
-        if (on)
-            nextPicture();
+    connect(m_live, &QCheckBox::toggled, this, &TouchDialog::showLive);
+    auto *timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, [this] {
+        showLive();  // the window can have been minimized
+        showSpeed();
     });
+    timer->start(1000);
 
     auto *top = new QHBoxLayout;
     auto *readButton = button("READ SCREEN", "List what can be tapped in Chromium");
@@ -168,37 +184,94 @@ TouchDialog::TouchDialog(DeviceManager *manager, const QString &serial, const QS
     lay->addWidget(m_status);
 
     read();
-    nextPicture();
+    showLive();
+}
+
+TouchDialog::~TouchDialog()
+{
+    delete m_video;
+}
+
+void TouchDialog::setTouching(bool on)
+{
+    m_touching->setChecked(on);
 }
 
 // ---------------------------------------------------------- the phone's screen
-void TouchDialog::nextPicture()
+void TouchDialog::showLive()
 {
-    if (m_fetching || !m_live->isChecked())
-        return;
-    if (isMinimized()) {
-        m_pictureTimer->start(500);
+    if (!m_live->isChecked() || isMinimized()) {
+        delete std::exchange(m_video, nullptr);
+        m_plays = false;
+        m_pictureTimer->stop();
+        m_sinceSpeed.invalidate();
+        m_rate->setText("Paused");
         return;
     }
+    if (m_rate->text() == "Paused")
+        m_rate->clear();
+    const bool canPlay = ScreenVideo::isAvailable();
+    if (canPlay && !m_video && (m_retryMs == 0 || m_sinceVideo.elapsed() > m_retryMs))
+        startVideo();
+    if ((!canPlay || m_retryMs > 0) && !m_plays && !m_pictureTimer->isActive())
+        nextPicture();
+}
+
+void TouchDialog::startVideo()
+{
+    m_video = new ScreenVideo(m_serial);
+    connect(m_video, &ScreenVideo::pictureReady, this, [this] {
+        QSize screen;
+        const QImage picture = m_video ? m_video->take(&screen) : QImage();
+        if (picture.isNull())
+            return;
+        m_plays = true;
+        m_retryMs = 0;
+        m_pictureTimer->stop();
+        ++m_pictures;
+        m_screen->setPicture(QPixmap::fromImage(picture), screen);
+    });
+    connect(m_video, &ScreenVideo::ended, this, [this](const QString &) {
+        if (sender() != m_video)
+            return;
+        delete std::exchange(m_video, nullptr);
+        m_plays = false;
+        m_retryMs = qBound(kRetryVideoMs, 2 * m_retryMs, kMaxRetryVideoMs);
+        m_sinceVideo.start();
+        showLive();
+    });
+    m_video->start();
+}
+
+void TouchDialog::showSpeed()
+{
+    const bool plays = m_video && (m_plays || m_retryMs == 0);
+    if (m_sinceSpeed.isValid() && (m_pictures > 0 || plays)) {
+        const double n = m_pictures * 1000.0 / qMax<qint64>(1, m_sinceSpeed.elapsed());
+        // A video only has new pictures while something moves.
+        m_rate->setText(plays ? (m_screen->screenSize().isEmpty() ? QString("Starting…") : QString("Video, %1 pictures a second").arg(qRound(n)))
+                                : QString("%1 pictures a second").arg(n, 0, 'f', 1));
+    }
+    m_pictures = 0;
+    m_sinceSpeed.start();
+}
+
+void TouchDialog::nextPicture()
+{
+    if (m_fetching || m_plays || !m_live->isChecked() || isMinimized())
+        return;
     m_fetching = true;
     m_manager->pictureAsync(m_serial, this, [this](const QImage &picture, const QString &error) {
         m_fetching = false;
-        if (!m_live->isChecked())
+        if (!m_live->isChecked() || m_plays)
             return;
         if (picture.isNull()) {
-            m_seconds = 0;
-            m_sincePicture.invalidate();
             m_rate->setText("No picture: " + error);
             m_pictureTimer->start(kNoPictureMs);
             return;
         }
+        ++m_pictures;
         m_screen->setPicture(QPixmap::fromImage(picture));
-        if (m_sincePicture.isValid()) {
-            const double s = m_sincePicture.elapsed() / 1000.0;
-            m_seconds = m_seconds > 0 ? 0.8 * m_seconds + 0.2 * s : s;
-            m_rate->setText(QString("%1 pictures a second").arg(1 / qMax(0.001, m_seconds), 0, 'f', 1));
-        }
-        m_sincePicture.start();
         m_pictureTimer->start(kPictureMs);
     });
 }

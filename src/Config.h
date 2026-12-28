@@ -15,6 +15,7 @@ struct Config {
     QHash<QString, QString> sounds;  // Sound::EventInfo::id -> sound, only if changed
     bool failurePictures = true;     // of the screen, when a loop fails
     bool autostartServer = true;
+    bool liveTouch = true;           // the mouse touches the phone in the live screen
     bool dragSteps = true;           // to rearrange them in the LOOPS window
 
     // Messages to people's own phones: see Notifier.

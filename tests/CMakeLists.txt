@@ -21,6 +21,10 @@ target_compile_definitions(ant-tests PRIVATE APP_VERSION="test" FAKE_PHONE="${CM
 target_compile_options(ant-tests PRIVATE -Wall -Wextra -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined)
 target_link_options(ant-tests PRIVATE -fsanitize=address,undefined)
 target_link_libraries(ant-tests PRIVATE Qt6::Widgets Qt6::Network Qt6::Test Threads::Threads)
+if(AVCODEC_FOUND)
+  target_compile_definitions(ant-tests PRIVATE ANT_VIDEO)
+  target_link_libraries(ant-tests PRIVATE PkgConfig::AVCODEC)
+endif()
 
 foreach(suite variables manager loops schedule notifier window)
   add_test(NAME ${suite} COMMAND ant-tests ${suite})

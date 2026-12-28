@@ -460,6 +460,11 @@ void MainWindow::openTouch(const QString &serial)
         const auto d = m_manager->get(serial);
         dlg = new TouchDialog(m_manager, serial, d ? d->title() : serial, this);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->setTouching(m_cfg.liveTouch);
+        connect(dlg, &TouchDialog::touchingChanged, this, [this](bool on) {
+            m_cfg.liveTouch = on;
+            m_cfg.save();
+        });
     }
     dlg->show();
     dlg->raise();

@@ -20,7 +20,7 @@ Ant Manager is a Linux desktop app that turns **airplane mode** on and off on ma
 1. Install the build tools and ADB (Ubuntu/Debian):
 
    ```bash
-   sudo apt install build-essential cmake qt6-base-dev adb
+   sudo apt install build-essential cmake qt6-base-dev libavcodec-dev adb
    ```
 
 2. On each phone (Android 10 or later), turn on **Developer options → USB debugging**, plug it in, and accept the "Allow USB debugging?" prompt.

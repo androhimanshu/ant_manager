@@ -6,6 +6,7 @@
 #include "ui/PhoneChooser.h"
 #include "ui/PhoneModule.h"
 #include "RunHistory.h"
+#include "ScreenVideo.h"
 #include "ui/RunHistoryDialog.h"
 #include "ui/ScreenPicker.h"
 #include "ui/StepDelegate.h"
@@ -16,6 +17,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -23,6 +25,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalSpy>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -918,7 +921,7 @@ void WindowTest::liveScreen()
     dlg.show();
     auto *screen = dlg.findChild<PhoneScreen *>();
     auto *list = dlg.findChild<QTreeWidget *>();
-    QTRY_VERIFY(!screen->pictureSize().isEmpty() && list->topLevelItemCount() > 0);
+    QTRY_VERIFY(!screen->screenSize().isEmpty() && list->topLevelItemCount() > 0);
     const auto box = [&](const QString &text) {
         for (QCheckBox *b : dlg.findChildren<QCheckBox *>())
             if (b->text() == text)
@@ -973,6 +976,23 @@ void WindowTest::liveScreen()
     QTRY_COMPARE(calls().size(), 3);
     QVERIFY(calls()[2].startsWith("swipe"));
 
+    // Only watching: nothing on the picture and no key does anything.
+    QSignalSpy touching(&dlg, &TouchDialog::touchingChanged);
+    box("Touch with the mouse")->setChecked(false);
+    QTRY_VERIFY(idle());
+    QTest::qWait(1200);  // the list is read once more
+    QTRY_VERIFY(idle());
+    QTest::mouseClick(screen, Qt::LeftButton, {}, place(540, 900));
+    drag(place(540, 1500), place(560, 700));
+    QApplication::sendEvent(screen, &wheel);
+    QVERIFY(!button("BACK")->isEnabled() && !button("HOME")->isEnabled() && !button("WAKE")->isEnabled());
+    QTest::qWait(500);
+    QCOMPARE(calls().size(), 3);
+    QTRY_VERIFY(rate().endsWith("pictures a second"));
+    box("Touch with the mouse")->setChecked(true);
+    QVERIFY(button("BACK")->isEnabled());
+    QCOMPARE(touching.size(), 2);
+
     // Something else is in front.
     QFile state(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE1.state");
     QVERIFY(state.open(QIODevice::WriteOnly));
@@ -998,6 +1018,42 @@ void WindowTest::liveScreen()
     QTRY_VERIFY(rate().endsWith("pictures a second"));
     dlg.close();
     FakePhones::clear();
+}
+
+void WindowTest::liveVideo()
+{
+    if (!ScreenVideo::isAvailable())
+        QSKIP("Ant Manager was built without video");
+    QCOMPARE(ScreenVideo::videoSize({1080, 2400}), QSize(720, 1600));
+    QCOMPARE(ScreenVideo::videoSize({2400, 1080}), QSize(1600, 720));
+    QCOMPARE(ScreenVideo::videoSize({480, 800}), QSize(480, 800));
+    TouchDialog dlg(m_manager.get(), "FAKE2", "Fake");
+    dlg.setStyleSheet(Theme::styleSheet());
+    dlg.show();
+    auto *screen = dlg.findChild<PhoneScreen *>();
+    const auto shows = [&](const QString &text) {
+        for (QLabel *l : dlg.findChildren<QLabel *>())
+            if (l->text().startsWith(text) && l->text().endsWith("pictures a second"))
+                return true;
+        return false;
+    };
+    const auto color = [&] { return screen->grab().toImage().pixelColor(screen->rect().center()); };
+    // The phone can't send a video, so there are pictures.
+    QTRY_VERIFY_WITH_TIMEOUT(!screen->screenSize().isEmpty(), 10000);
+    QTRY_VERIFY(shows(""));
+    QVERIFY(!shows("Video"));
+    // Later it can. The last picture of it is shown too, although none comes after it.
+    QFile video(qEnvironmentVariable("ANT_FAKE_DIR") + "/FAKE2.video");
+    QVERIFY(video.open(QIODevice::WriteOnly));
+    video.close();
+    QTRY_VERIFY_WITH_TIMEOUT(shows("Video"), 20000);
+    QTRY_VERIFY2_WITH_TIMEOUT(color().green() > 180 && color().red() < 60 && color().blue() < 60, qPrintable(color().name()), 5000);
+    QCOMPARE(screen->screenSize(), QSize(1080, 2400));  // for touching, not that of the video
+    QElapsedTimer t;
+    t.start();
+    dlg.close();
+    video.remove();
+    QVERIFY(t.elapsed() < 1000);
 }
 
 void WindowTest::mainWindowFits()

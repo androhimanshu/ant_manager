@@ -38,7 +38,9 @@ This guide is for anyone who wants to understand or change the code.
 | Name and version | `getprop` for `ro.product.manufacturer`, `ro.product.model`, `ro.build.version.release` and `ro.build.version.sdk` |
 | Battery | `dumpsys battery` |
 | Open page | `adb forward tcp:0 localabstract:org.chromium.chrome_page` |
-| Picture of the screen, also the live one | `exec-out screencap -p` |
+| Picture of the screen | `exec-out screencap -p` |
+| Live screen | `exec-out screenrecord --output-format=h264 -`, or `screencap` if that doesn't work |
+| How the phone is held, during the live screen | `dumpsys window displays`, every second |
 | Touching outside Chromium, in the TOUCH window | `input tap`, `input swipe`, `input keyevent` |
 | Touch commands | `am broadcast -a org.chromium.chrome.browser.TAP` and `LIST`, `FIND`, `AT`, `SWIPE`, `TYPE` |
 
@@ -186,7 +188,8 @@ Colours, fonts and the style sheet are in `Theme`. Red means airplane mode on, g
 | `src/ui/NetworkView.*` | Network map: layout, laptop, wires |
 | `src/ui/PhoneModule.*` | One phone's box |
 | `src/ui/Widgets.*` | Phone icon, IP display, panel background |
-| `src/ui/TouchDialog.*` | Touch control window, with the live screen: it asks for the next picture once the last one has arrived |
+| `src/ui/TouchDialog.*` | Touch control window, with the live screen |
+| `src/ScreenVideo.*` | The live screen as a video. Decodes it with FFmpeg's libavcodec on a thread of its own |
 | `src/ui/LoopsDialog.*` | Loops window |
 | `src/ui/RunLoopDialog.*` | Chooses a loop and the phones to run it on |
 | `src/ui/SoundPicker.*` | Chooses a built-in sound or a file, in the settings and in a loop |

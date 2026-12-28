@@ -11,6 +11,14 @@ endif()
 
 find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network)
 find_package(Threads REQUIRED)
+# For video in the live screen, which is a few pictures a second without it.
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+  pkg_check_modules(AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
+endif()
+if(NOT AVCODEC_FOUND)
+  message(WARNING "The live screen will be slow. For video, run: sudo apt install libavcodec-dev")
+endif()
 
 add_executable(ant-manager
   src/main.cpp
@@ -21,6 +29,7 @@ add_executable(ant-manager
   src/Variables.h src/Variables.cpp
   src/Loop.h src/Loop.cpp
   src/LoopRunner.h src/LoopRunner.cpp
+  src/ScreenVideo.h src/ScreenVideo.cpp
   src/Schedule.h src/Schedule.cpp
   src/Scheduler.h src/Scheduler.cpp
   src/Notifier.h src/Notifier.cpp
@@ -54,6 +63,10 @@ add_executable(ant-manager
 target_compile_definitions(ant-manager PRIVATE APP_VERSION="${PROJECT_VERSION}")
 target_compile_options(ant-manager PRIVATE -Wall -Wextra)
 target_link_libraries(ant-manager PRIVATE Qt6::Widgets Qt6::Network Threads::Threads)
+if(AVCODEC_FOUND)
+  target_compile_definitions(ant-manager PRIVATE ANT_VIDEO)
+  target_link_libraries(ant-manager PRIVATE PkgConfig::AVCODEC)
+endif()
 
 install(TARGETS ant-manager RUNTIME DESTINATION bin)
 

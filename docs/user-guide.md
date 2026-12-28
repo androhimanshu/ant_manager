@@ -25,6 +25,7 @@
 |---|---|
 | Computer | Linux with a C++17 compiler, CMake 3.21 or later, Qt 6.2 or later, and `adb` |
 | Phones | Android 10 or later, with USB debugging on. Root is not needed. |
+| Video (optional) | `libavcodec-dev`, before you build. Without it, the [live screen](#live-screen) shows only a few pictures a second. |
 | Sound (optional) | One of `pw-play`, `paplay` or `aplay`. Most desktops already have one. |
 
 ## Install
@@ -32,7 +33,7 @@
 On Ubuntu or Debian:
 
 ```bash
-sudo apt install build-essential cmake qt6-base-dev adb
+sudo apt install build-essential cmake qt6-base-dev libavcodec-dev adb
 ```
 
 The app builds itself the first time you run it. To build without starting it:
@@ -199,7 +200,11 @@ The mouse works as a finger on the picture:
 
 While the custom Chromium build is in front, Chromium does the tapping and swiping, as in loops. Everywhere else, such as on the home screen, Android's own `input` command does it. To type, use **TYPE** on the right, not the phone's keyboard in the picture. It only works in Chromium.
 
-- **It is a series of pictures, not a video.** The number per second is shown below it, and depends on the phone. There is no sound.
+- **Untick Touch with the mouse to only watch.** Clicks, the wheel and the three buttons then do nothing. Ant Manager remembers this for all phones.
+- **It is a video with up to about 60 pictures a second,** without sound. The number is shown below it. It is low while little moves, as the phone only sends what changes.
+- **If the phone can't send video,** you see single pictures instead, about 2 a second. That is so while its screen is off, for example. Video is tried again after a while. If it never appears, install `libavcodec-dev` and run `./build.sh`.
+- The video restarts every 3 minutes and when you turn the phone, which takes about half a second.
+- The colours are those of the phone's display, so they are warmer while its Night Light is on.
 - Untick **Live** to stop it, as it uses the phone's battery and processor. It also stops while the window is minimized. Nothing is saved.
 - **Mark elements** frames what is in the list, as it was when the list was last read.
 - Some apps, such as those of banks, don't allow pictures. The screen is black then.
@@ -644,6 +649,7 @@ Ant Manager can send a message to your own phone, wherever it is, when a loop ne
 | The six events | `sounds` | empty | Only those you changed. See [Sounds](#sounds). |
 | Keep a picture of the screen when a loop fails | `failure_pictures` | `true` | For the [run history](#run-history) |
 | Phone notifications | `notify` | off | See [Phone notifications](#phone-notifications) |
+| Touch with the mouse, in the [live screen](#live-screen) | `live_touch` | `true` | |
 | Start the API server on launch | `autostart_server` | `true` | Applies to the dashboard only |
 
 Changes apply when you press Save. If the address, port or key changed, a running server restarts.
@@ -658,6 +664,7 @@ Settings are stored in `~/.config/ant_manager/config.json`:
     "drag_steps": true,
     "failure_pictures": true,
     "host": "0.0.0.0",
+    "live_touch": true,
     "notify": {
         "failed": true,
         "finished": false,

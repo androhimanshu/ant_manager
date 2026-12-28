@@ -32,6 +32,7 @@ Config Config::load()
         c.sounds.insert(it.key(), it.value().toString());
     c.failurePictures = o.value("failure_pictures").toBool(c.failurePictures);
     c.autostartServer = o.value("autostart_server").toBool(c.autostartServer);
+    c.liveTouch = o.value("live_touch").toBool(c.liveTouch);
     c.dragSteps = o.value("drag_steps").toBool(c.dragSteps);
     const QJsonObject n = o.value("notify").toObject();
     c.notify.on = n.value("on").toBool(c.notify.on);
@@ -58,7 +59,7 @@ bool Config::save() const
     const QJsonObject o{{"host", host},           {"port", port},
                         {"api_key", apiKey},      {"cycle_delay", cycleDelay},
                         {"poll_interval", pollInterval}, {"sound", sound},
-                        {"autostart_server", autostartServer}, {"drag_steps", dragSteps},
+                        {"autostart_server", autostartServer}, {"drag_steps", dragSteps}, {"live_touch", liveTouch},
                         {"failure_pictures", failurePictures}, {"sound_volume", soundVolume}, {"sounds", chosen},
                         {"notify", n}};
     f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);  // it has the API key and the topic

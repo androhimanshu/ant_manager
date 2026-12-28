@@ -30,9 +30,18 @@ PhoneScreen::PhoneScreen(QWidget *parent) : QWidget(parent)
     setCursor(Qt::CrossCursor);
 }
 
-void PhoneScreen::setPicture(const QPixmap &picture)
+void PhoneScreen::setTouching(bool on)
+{
+    m_canTouch = on;
+    m_pressed = m_drawing = m_swiping = false;
+    setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    update();
+}
+
+void PhoneScreen::setPicture(const QPixmap &picture, QSize screen)
 {
     m_picture = picture;
+    m_size = screen.isEmpty() ? picture.size() : screen;
     update();
 }
 
@@ -71,7 +80,7 @@ QRectF PhoneScreen::shown() const
 {
     if (m_picture.isNull())
         return {};
-    const QSizeF size = QSizeF(m_picture.size()).scaled(this->size(), Qt::KeepAspectRatio);
+    const QSizeF size = QSizeF(m_size).scaled(this->size(), Qt::KeepAspectRatio);
     return {QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size};
 }
 
@@ -86,14 +95,14 @@ QPoint PhoneScreen::toPhone(QPointF p) const
     const QRectF r = shown();
     if (!r.contains(p))
         return {-1, -1};
-    const double scale = m_picture.width() / r.width();
-    return {qMin(int((p.x() - r.x()) * scale), m_picture.width() - 1), qMin(int((p.y() - r.y()) * scale), m_picture.height() - 1)};
+    const double scale = m_size.width() / r.width();
+    return {qMin(int((p.x() - r.x()) * scale), m_size.width() - 1), qMin(int((p.y() - r.y()) * scale), m_size.height() - 1)};
 }
 
 QRectF PhoneScreen::toWidget(const QRect &a) const
 {
     const QRectF r = shown();
-    const double scale = r.width() / qMax(1, m_picture.width());
+    const double scale = r.width() / qMax(1, m_size.width());
     return {r.x() + a.x() * scale, r.y() + a.y() * scale, a.width() * scale, a.height() * scale};
 }
 
@@ -160,7 +169,7 @@ void PhoneScreen::paintEvent(QPaintEvent *)
 
 void PhoneScreen::mousePressEvent(QMouseEvent *e)
 {
-    if (e->button() != Qt::LeftButton || toPhone(e->position()).x() < 0)
+    if (!m_canTouch || e->button() != Qt::LeftButton || toPhone(e->position()).x() < 0)
         return;
     m_pressed = true;
     m_drawing = false;
@@ -221,7 +230,7 @@ void PhoneScreen::mouseMoveEvent(QMouseEvent *e)
 void PhoneScreen::wheelEvent(QWheelEvent *e)
 {
     const QPoint p = toPhone(e->position());
-    if (!m_canSwipe || p.x() < 0 || e->angleDelta().y() == 0)
+    if (!m_canSwipe || !m_canTouch || p.x() < 0 || e->angleDelta().y() == 0)
         return e->ignore();
     e->accept();
     emit wheeled(p, e->angleDelta().y());
