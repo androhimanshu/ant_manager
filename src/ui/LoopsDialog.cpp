@@ -3,6 +3,7 @@
 #include "BlockPicker.h"
 #include "../DeviceManager.h"
 #include "../LoopRunner.h"
+#include "../Schedule.h"
 #include "PhoneChooser.h"
 #include "ScreenPicker.h"
 #include "SoundPicker.h"
@@ -641,7 +642,8 @@ void LoopsDialog::deleteLoop()
     const QStringList users = LoopStore::runBy(m_savedName);
     if (QMessageBox::question(this, "Delete loop",
                               QString("Delete the loop \"%1\"? This can't be undone.").arg(m_savedName)
-                                  + (users.isEmpty() ? QString() : "\n\nIt is run by " + users.join(", ") + ", which won't work without it."))
+                                  + (users.isEmpty() ? QString() : "\n\nIt is run by " + users.join(", ") + ", which won't work without it.")
+                                  + (ScheduleStore::uses(m_savedName) ? "\n\nThe schedule starts it, which won't work without it." : ""))
         != QMessageBox::Yes)
         return;
     LoopStore::remove(m_savedName);
@@ -684,6 +686,7 @@ bool LoopsDialog::save()
             if (LoopStore::save(other, &ignored))
                 updated << name;
         }
+        ScheduleStore::renameLoop(m_savedName, m_loop.name);
         LoopStore::remove(m_savedName);
     }
     m_savedName = m_loop.name;

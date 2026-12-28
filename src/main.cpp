@@ -4,6 +4,7 @@
 #include "DeviceManager.h"
 #include "LoopRunner.h"
 #include "PageWatcher.h"
+#include "Scheduler.h"
 #include "Sound.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
@@ -32,6 +33,7 @@ static int runHeadless(QCoreApplication &app, Config cfg)
     LoopRunner runner(&manager);
     runner.setFailurePictures(cfg.failurePictures);
     ApiServer server(&manager, &runner);
+    Scheduler scheduler(&manager, &runner);
     Sound::configure(cfg.sounds, cfg.soundVolume);
 
     QObject::connect(&manager, &DeviceManager::logMessage, &app, [](const QString &l, const QString &m) { out(l, m); });
@@ -62,6 +64,10 @@ static int runHeadless(QCoreApplication &app, Config cfg)
         if (cfg.sound)
             Sound::play(Sound::PersonNeeded);
     });
+    QObject::connect(&scheduler, &Scheduler::notStarted, &app, [cfg] {
+        if (cfg.sound)
+            Sound::play(Sound::LoopFailed);
+    });
     QObject::connect(&server, &ApiServer::requestHandled, &app,
                      [](const QString &c, const QString &m, const QString &p, int code) {
                          out("api", QString("%1 %2 %3 %4").arg(c, m, p).arg(code));
@@ -77,6 +83,7 @@ static int runHeadless(QCoreApplication &app, Config cfg)
     QObject::connect(&timer, &QTimer::timeout, &manager, &DeviceManager::refreshAsync);
     timer.start(cfg.pollInterval * 1000);
     manager.refreshAsync();
+    scheduler.begin();
     return app.exec();
 }
 
@@ -129,7 +136,10 @@ int main(int argc, char *argv[])
     PageWatcher watcher(&manager);
     LoopRunner runner(&manager);
     ApiServer server(&manager, &runner);
+    Scheduler scheduler(&manager, &runner);
     MainWindow window(&manager, &server, &runner);
+    QObject::connect(&scheduler, &Scheduler::notStarted, &window, &MainWindow::loopNotStarted);
     window.show();
+    scheduler.begin();
     return gui->exec();
 }

@@ -99,7 +99,12 @@ QCheckBox { spacing: 8px; color: @legendDim; }
 QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid @legendDim;
     border-radius: 2px; background: @face; }
 QCheckBox::indicator:checked { background: @green; border-color: @green; image: url(:/images/check.png); }
-QCheckBox:focus { color: @cyan; }
+QCheckBox:focus, QRadioButton:focus { color: @cyan; }
+QRadioButton { spacing: 8px; color: @legendDim; }
+QRadioButton::indicator { width: 12px; height: 12px; border: 1px solid @legendDim; border-radius: 7px; background: @face; }
+QRadioButton::indicator:checked { background: @green; border: 3px solid @face; width: 8px; height: 8px; }
+QTableWidget::indicator { width: 14px; height: 14px; border: 1px solid @legendDim; border-radius: 2px; background: @face; }
+QTableWidget::indicator:checked { background: @green; border-color: @green; image: url(:/images/check.png); }
 
 QTextBrowser#display { background: @display; border: 6px solid @bezel; border-radius: 4px;
     padding: 8px; font-size: 12px; }

@@ -11,6 +11,7 @@ add_executable(ant-tests EXCLUDE_FROM_ALL
   VariablesTest.h VariablesTest.cpp
   LoopsTest.h LoopsTest.cpp
   ManagerTest.h ManagerTest.cpp
+  ScheduleTest.h ScheduleTest.cpp
   WindowTest.h WindowTest.cpp
   ${app_sources}
 )
@@ -20,7 +21,7 @@ target_compile_options(ant-tests PRIVATE -Wall -Wextra -g -O1 -fsanitize=address
 target_link_options(ant-tests PRIVATE -fsanitize=address,undefined)
 target_link_libraries(ant-tests PRIVATE Qt6::Widgets Qt6::Network Qt6::Test Threads::Threads)
 
-foreach(suite variables manager loops window)
+foreach(suite variables manager loops schedule window)
   add_test(NAME ${suite} COMMAND ant-tests ${suite})
   set_tests_properties(${suite} PROPERTIES TIMEOUT 300)
 endforeach()

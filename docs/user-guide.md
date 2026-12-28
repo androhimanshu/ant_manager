@@ -86,6 +86,7 @@ The header shows how many phones are online and in airplane mode, the server add
 | STOP SERVER / START SERVER | Turns the API server off or on. The dashboard keeps working either way. |
 | API HELP | Shows ready-to-use `curl` commands with your address, key and a real serial |
 | RUN HISTORY | Shows [how loops went](#run-history) |
+| SCHEDULE | Starts [loops at set times](#schedule) |
 | LOOPS | Opens [loops](#loops) |
 | SETTINGS | Opens [Settings](#settings) |
 
@@ -513,6 +514,26 @@ Every phone runs the loop at its own pace. If it fails on one, the others go on.
 
 **STOP** lets the current step finish first. Closing the app stops all loops. Changing a loop doesn't affect one that is running.
 
+### Schedule
+
+**SCHEDULE** in the main window starts loops by themselves. **ADD** one and choose:
+
+| | |
+|---|---|
+| Loop | A saved loop. It runs with the number of rounds that is saved in it. |
+| At | One or more times, such as `09:00, 18:30` |
+| Every | A number of minutes, all day or only between two times, such as `09:00-17:00` or `22:00-06:00`. It counts from the first of these times, or from midnight. The last one is not included: with every 60 minutes, 09:00-17:00 starts the loop at 16:00 for the last time. |
+| Days | The days on which it starts |
+| Phones | Those you tick, or every phone that is connected at that time |
+
+The list shows when each one starts next. Untick **On** to pause one. **DELETE** removes it from the schedule and leaves the loop as it is.
+
+- **Ant Manager must be open,** in a window or [without one](#run-without-a-window). If both run, only one of them starts the loops.
+- **The phone must be connected and unlocked, with the screen on.** Ant Manager can't turn the screen on or unlock it.
+- A loop doesn't start on a phone where another one is still running. With **Every**, this is only noted in the log. With **At**, it counts as a failure, with the sound for a failed loop.
+- If the computer was off or asleep at that time, the loop isn't started later. After sleep, the log says so.
+- If you rename a loop, the schedule follows. If you delete one, its schedule stays and fails until you delete it too.
+
 ### Screen
 
 While a loop runs, Ant Manager keeps the phone's screen on, as Android would otherwise turn it off after its usual time, and the loop would stop. This changes no setting on the phone. When the loop ends, the usual time applies again, at the latest two minutes after Ant Manager itself was closed or crashed.
@@ -529,7 +550,7 @@ The pictures show whatever was on the screen. They stay on this computer, in `~/
 
 ### Files
 
-Loops are files in `~/.config/ant_manager/loops`, which you can copy or back up. **Typed text is saved in them unencrypted, so don't put passwords in loops.** It is not written to the log.
+Loops are files in `~/.config/ant_manager/loops`, which you can copy or back up. The schedule is in `~/.config/ant_manager/schedule.json`. **Typed text is saved in them unencrypted, so don't put passwords in loops.** It is not written to the log.
 
 If Chromium doesn't report the number of its tab, a loop that types leaves about one more open tab per round. See [Troubleshooting](troubleshooting.md#loops).
 
@@ -603,7 +624,7 @@ The file appears the first time you save a setting. Edit it only while the app i
 
 ## Run without a window
 
-Headless mode runs only the API server and phone monitoring. It needs no display, but Qt must still be installed.
+Headless mode runs only the API server, phone monitoring and the [schedule](#schedule). It needs no display, but Qt must still be installed.
 
 ```bash
 ./run.sh --headless

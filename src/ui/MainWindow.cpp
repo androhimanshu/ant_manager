@@ -10,6 +10,7 @@
 #include "NetworkView.h"
 #include "RunHistoryDialog.h"
 #include "RunLoopDialog.h"
+#include "ScheduleDialog.h"
 #include "SettingsDialog.h"
 #include "Theme.h"
 #include "TouchDialog.h"
@@ -175,10 +176,21 @@ void MainWindow::build()
         m_runHistory->raise();
         m_runHistory->activateWindow();
     });
+    auto *schedule = new QPushButton("SCHEDULE");
+    schedule->setToolTip("Start loops by themselves at set times");
+    connect(schedule, &QPushButton::clicked, this, [this] {
+        if (!m_schedule) {
+            m_schedule = new ScheduleDialog(m_manager, this);
+            m_schedule->setAttribute(Qt::WA_DeleteOnClose);
+        }
+        m_schedule->show();
+        m_schedule->raise();
+        m_schedule->activateWindow();
+    });
     auto *loops = new QPushButton("LOOPS");
     loops->setToolTip("Lists of steps that run on a phone again and again");
     connect(loops, &QPushButton::clicked, this, [this] { openLoops({}); });
-    for (QPushButton *b : {m_copy, m_serverBtn, api, ips, runs, loops, settings}) {
+    for (QPushButton *b : {m_copy, m_serverBtn, api, ips, runs, schedule, loops, settings}) {
         b->setObjectName("quiet");
         b->setCursor(Qt::PointingHandCursor);
         hdr->addWidget(b);

@@ -13,6 +13,7 @@ This builds the tests into `build/tests` and runs them, in about three minutes o
 | `variables` | Comparing values, variables in texts, storing and checking steps, and importing and exporting loops |
 | `manager` | Airplane mode, the IP history and the HTTP API |
 | `loops` | Running loops: opening pages, If and Else, failing steps, comparing variables, tapping areas and by ID, waiting for an ID, keeping the screen on, reading from the page, pop-ups, waiting for a person at a CAPTCHA, the battery, the run history, rerunning, running other loops, switching and closing tabs, sounds, several phones |
+| `schedule` | Starting loops at set times, and the SCHEDULE window |
 | `window` | The LOOPS window: undoing, picking from the screen, dragging and its animation, duplicating, keys, choosing steps in ADD STEP, and the marks of a running loop |
 
 To run one suite, or one test of it:
