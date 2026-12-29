@@ -399,10 +399,10 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | A CAPTCHA appears | One that Ant Manager recognizes is on the screen and not completed yet. See below. |
 | A variable | A [variable](#variables) compares to a value in the way you choose, such as **is at least** `5` |
 
-**ADD STEP → If a tab is open** checks whether a tab exists, without switching to it. **Find by** says how to look for it:
+**ADD STEP → If a tab is open**, or **If a tab is not open**, checks whether a tab exists, without switching to it. **Find by** says how to look for it:
 
 - **Address or title:** any tab with this text in its address or title, ignoring capitals. **PICK FROM OPEN TABS** fills it in. Only the first 300 characters of each address are compared.
-- **Its number:** there are at least this many tabs.
+- **Its number:** there are at least this many tabs, or fewer for **not open**.
 - **The ID you gave it:** a step gave a tab this ID, and it is still open.
 
 For example, to use a tab again instead of opening another one:

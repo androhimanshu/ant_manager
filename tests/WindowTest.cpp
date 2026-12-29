@@ -686,6 +686,10 @@ void WindowTest::tabId()
     field("news")->clear();
     QTest::keyClicks(field("news"), "found");
     QVERIFY2(m_steps->item(3)->text().contains("If the tab with ID \"found\" is open"), qPrintable(m_steps->item(3)->text()));
+    m_steps->setCurrentRow(m_steps->count() - 1);
+    add("If a tab is not open");
+    QTest::keyClicks(field("example.com"), "b.org");
+    QCOMPARE(m_steps->currentItem()->text(), QString("If a tab with \"b.org\" is not open"));
 }
 
 void WindowTest::blockPicker()

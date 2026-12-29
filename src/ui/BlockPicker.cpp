@@ -53,6 +53,7 @@ const QList<BlockPicker::Block> &BlockPicker::blocks()
         {"if_equal", If, "If a variable is equal to", "Compares it with a value"},
         {"if_not_equal", If, "If a variable is not equal to", "Compares it with a value"},
         {"if_tab", If, "If a tab is open", "It exists, by its address, title, number or ID"},
+        {"if_not_tab", If, "If a tab is not open", "It doesn't exist, by its address, title, number or ID"},
         {"if_battery", If, "If the battery is low", "Below a level that you choose"},
         {"if_captcha", If, "If a CAPTCHA appears", "Then waits for a person"},
         {"set", Values, "Set a variable", "From a text, a list, the page or a command"},

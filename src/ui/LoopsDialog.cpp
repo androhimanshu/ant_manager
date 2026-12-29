@@ -909,8 +909,8 @@ void LoopsDialog::addStep(const QString &kind)
         s.check = "element";
         s.seconds = 10;
     }
-    if (kind == "if_tab")
-        s.check = "tab";
+    if (kind == "if_tab" || kind == "if_not_tab")
+        s.check = kind.mid(3);
     if (kind == "if_battery") {
         s.check = "battery";
         s.text = "20";
