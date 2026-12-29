@@ -208,6 +208,122 @@ void WindowTest::drag()
     QCOMPARE(list(), result);
 }
 
+void WindowTest::click(int row, Qt::KeyboardModifiers modifiers)
+{
+    m_steps->setFocus();
+    QTest::mouseClick(m_steps->viewport(), Qt::LeftButton, modifiers, at(row));
+}
+
+QList<int> WindowTest::selected() const { return m_steps->selectedRows(); }
+
+void WindowTest::dragSeveral_data()
+{
+    QTest::addColumn<QList<int>>("rows");
+    QTest::addColumn<int>("from");
+    QTest::addColumn<int>("to");
+    QTest::addColumn<int>("dy");
+    QTest::addColumn<QString>("result");
+    QTest::addColumn<QList<int>>("then");  // selected
+    const QList<int> two{0, 1};
+    QTest::newRow("next to each other") << two << 0 << 5 << 9 << "If Swipe Tap Else End Wait Press Rerun" << QList<int>{5, 6};
+    QTest::newRow("held by the last one") << two << 1 << 7 << 9 << "If Swipe Tap Else End Rerun Wait Press" << QList<int>{6, 7};
+    QTest::newRow("apart, they gather") << QList<int>{0, 7} << 7 << 2 << 9 << "Press Wait Rerun If Swipe Tap Else End" << QList<int>{1, 2};
+    QTest::newRow("apart, to the top") << QList<int>{1, 7} << 1 << 0 << -9 << "Press Rerun Wait If Swipe Tap Else End" << QList<int>{0, 1};
+    QTest::newRow("an If takes its steps along") << QList<int>{1, 2} << 1 << 7 << 9 << "Wait Rerun Press If Swipe Tap Else End" << QList<int>{2, 3};
+    QTest::newRow("into an If") << two << 0 << 2 << 0 << "If Swipe Wait Press Tap Else End Rerun" << QList<int>{2, 3};
+    QTest::newRow("one that isn't selected") << two << 7 << 0 << -9 << "Rerun Wait Press If Swipe Tap Else End" << QList<int>{0};
+}
+
+void WindowTest::dragSeveral()
+{
+    QFETCH(QList<int>, rows);
+    QFETCH(int, from);
+    QFETCH(int, to);
+    QFETCH(int, dy);
+    QFETCH(QString, result);
+    QFETCH(QList<int>, then);
+    addExample();
+    click(rows[0]);
+    for (int row : rows.mid(1))
+        click(row, Qt::ControlModifier);
+    QCOMPARE(selected(), rows);
+    const QPoint a = at(from), b = at(to, dy);
+    press(a);
+    for (int i = 1; i <= 8; ++i) {
+        move(a + (b - a) * i / 8);
+        QTest::qWait(10);
+    }
+    QTest::qWait(150);
+    const QString shots = qEnvironmentVariable("ANT_SHOTS");
+    if (!shots.isEmpty() && rows == QList<int>{0, 7})
+        m_dialog->grab().save(shots + "/several.png");
+    QCOMPARE(list(), kExample);
+    release(b);
+    QCOMPARE(list(), result);
+    QCOMPARE(selected(), then);
+    QVERIFY(then.contains(m_steps->currentRow()));
+    QTest::qWait(400);
+    QTest::keyClick(m_steps, Qt::Key_Z, Qt::ControlModifier);  // one change
+    QCOMPARE(list(), kExample);
+}
+
+void WindowTest::severalSelected()
+{
+    addExample();
+    click(1);
+    click(4, Qt::ShiftModifier);
+    QCOMPARE(selected(), QList<int>({1, 2, 3, 4}));
+    // Esc puts them back, and they stay selected.
+    press(at(1));
+    move(at(7));
+    QVERIFY(m_steps->isDragging());
+    QTest::keyClick(m_steps, Qt::Key_Escape);
+    release(at(7));
+    QCOMPARE(list(), kExample);
+    QCOMPARE(selected(), QList<int>({1, 2, 3, 4}));
+    // A click on one of them selects only that. There is always one, for editing it.
+    click(3);
+    QCOMPARE(selected(), QList<int>{3});
+    QCOMPARE(m_steps->currentRow(), 3);
+    click(3, Qt::ControlModifier);
+    QCOMPARE(selected(), QList<int>{3});
+    click(0, Qt::ControlModifier);
+    click(0, Qt::ControlModifier);
+    QCOMPARE(selected(), QList<int>{3});
+    QCOMPARE(m_steps->currentRow(), 3);
+
+    // The buttons are for all of them.
+    click(0);
+    click(1, Qt::ControlModifier);
+    QVERIFY(!button("UP")->isEnabled());
+    button("DOWN")->click();
+    QCOMPARE(list(), QString("If Wait Press Swipe Tap Else End Rerun"));
+    QCOMPARE(selected(), QList<int>({1, 2}));
+    button("UP")->click();
+    QCOMPARE(list(), kExample);
+    button("DUPLICATE")->click();
+    QCOMPARE(list(), "Wait Press " + kExample);
+    QCOMPARE(selected(), QList<int>({2, 3}));
+    button("REMOVE")->click();
+    QCOMPARE(list(), kExample);
+    QCOMPARE(selected().size(), 1);
+    click(2);
+    click(3, Qt::ControlModifier);
+    button("REMOVE")->click();  // the If with its other parts, and only the selected step in it
+    QCOMPARE(list(), QString("Wait Press Tap Rerun"));
+    // Naming one of them keeps the others selected.
+    click(0);
+    click(2, Qt::ShiftModifier);
+    QTest::keyClick(m_steps, Qt::Key_F2);
+    QTest::keyClicks(QApplication::focusWidget(), "Mine");
+    QCOMPARE(m_steps->item(2)->text(), QString("Mine"));
+    QCOMPARE(selected(), QList<int>({0, 1, 2}));
+    m_steps->setFocus();
+    QTest::keyClick(m_steps, Qt::Key_A, Qt::ControlModifier);
+    button("REMOVE")->click();
+    QCOMPARE(m_steps->count(), 0);
+}
+
 void WindowTest::dragAnimates()
 {
     addExample();

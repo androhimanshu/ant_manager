@@ -36,6 +36,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QSaveFile>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QShortcut>
@@ -44,6 +45,9 @@
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <functional>
 
 using namespace Theme;
 
@@ -224,8 +228,8 @@ QWidget *LoopsDialog::buildSteps()
     });
 
     auto *list = new StepList;
-    list->span = [this](int row) { return movedWith(row); };
-    list->onMove = [this](int from, int to) { moveSteps(from, to); };
+    list->movedWith = [this](const QList<int> &rows) { return movedWith(rows); };
+    list->onMove = [this](const QList<int> &rows, int row, int to) { moveSteps(rows, row, to); };
     m_steps = list;
     m_steps->setObjectName("steps");
     m_steps->setItemDelegate(new StepDelegate(m_steps));
@@ -236,6 +240,7 @@ QWidget *LoopsDialog::buildSteps()
     m_empty->setAttribute(Qt::WA_TransparentForMouseEvents);
     (new QVBoxLayout(m_steps->viewport()))->addWidget(m_empty);
     connect(m_steps, &QListWidget::currentRowChanged, this, [this] { showStep(); });
+    connect(m_steps, &QListWidget::itemSelectionChanged, this, &LoopsDialog::selectionChanged);
     lay->addWidget(m_steps, 1);
 
     auto *row = new QHBoxLayout;
@@ -248,9 +253,9 @@ QWidget *LoopsDialog::buildSteps()
         picker->open();
     });
     connect(new QShortcut(Qt::Key_Insert, m_steps, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, add, &QPushButton::click);
-    m_duplicate = button("DUPLICATE", "Add a copy below (Ctrl+D). An If is copied with everything in it.");
-    m_up = button("UP", "Move the step up (Alt+Up)");
-    m_down = button("DOWN", "Move the step down (Alt+Down)");
+    m_duplicate = button("DUPLICATE", "Add a copy of the selected steps below (Ctrl+D). An If is copied with everything in it.");
+    m_up = button("UP", "Move the selected steps up (Alt+Up)");
+    m_down = button("DOWN", "Move the selected steps down (Alt+Down)");
     m_remove = button("REMOVE", "Remove the step");
     connect(m_duplicate, &QPushButton::clicked, this, &LoopsDialog::duplicateStep);
     const std::pair<QKeySequence, QPushButton *> keys[] = {
@@ -261,8 +266,8 @@ QWidget *LoopsDialog::buildSteps()
     connect(m_down, &QPushButton::clicked, this, [this] { moveStep(1); });
     connect(m_remove, &QPushButton::clicked, this, &LoopsDialog::removeStep);
     m_drag = new QCheckBox("Drag steps");
-    m_drag->setToolTip("Rearrange the steps by dragging them. Without this, a click only selects a step,\n"
-                       "and UP and DOWN still move it.");
+    m_drag->setToolTip("Rearrange the selected steps by dragging them. Without this, a click only selects a step,\n"
+                       "and UP and DOWN still move it. Ctrl+click or Shift+click selects several steps.");
     m_drag->setChecked(true);
     connect(m_drag, &QCheckBox::toggled, this, [this, list](bool on) {
         list->setCanDrag(on);
@@ -285,7 +290,8 @@ QWidget *LoopsDialog::buildStepForm()
     auto *w = new QWidget;
     auto *lay = new QVBoxLayout(w);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->addWidget(makeLegend("Selected step", 10, LegendDim));
+    m_selected = makeLegend("Selected step", 10, LegendDim);
+    lay->addWidget(m_selected);
     m_form = new QFormLayout;
     m_form->setSpacing(10);
     m_form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -839,7 +845,8 @@ void LoopsDialog::reject() { close(); }
 void LoopsDialog::refreshStepList()
 {
     const QSignalBlocker b(m_steps);
-    const int row = m_steps->currentRow();
+    const int row = m_steps->currentRow(), before = m_steps->count();
+    const QList<int> selected = m_steps->selectedRows();
     m_steps->clear();
     const QList<Loop::Block> blocks = m_loop.blocks();
     QMap<QString, Loop> others;
@@ -868,17 +875,43 @@ void LoopsDialog::refreshStepList()
         }
     }
     m_steps->setCurrentRow(qMin(row, m_steps->count() - 1));
+    if (m_steps->count() == before)  // such as while a name is typed
+        for (int i : selected)
+            m_steps->item(i)->setSelected(true);
     m_empty->setVisible(m_loop.steps.isEmpty());
     updateRun();
 }
 
-void LoopsDialog::selectStep(int row)
+void LoopsDialog::selectStep(int row) { selectSteps({row}, row); }
+
+void LoopsDialog::selectSteps(const QList<int> &rows, int current)
 {
     {
         const QSignalBlocker b(m_steps);
-        m_steps->setCurrentRow(row);
+        m_steps->setCurrentRow(current);
+        for (int row : rows)
+            if (auto *item = m_steps->item(row))
+                item->setSelected(true);
     }
     showStep();
+    selectionChanged();
+}
+
+// The step that can be edited is always one of the selected ones.
+void LoopsDialog::selectionChanged()
+{
+    const QList<int> rows = m_steps->selectedRows();
+    const int current = m_steps->currentRow();
+    if (current >= 0 && !rows.contains(current)) {
+        if (rows.isEmpty())
+            m_steps->item(current)->setSelected(true);  // which comes back here
+        else
+            m_steps->setCurrentRow(rows.last(), QItemSelectionModel::NoUpdate);
+    }
+    const int n = int(m_steps->selectedRows().size());
+    m_selected->setText((n > 1 ? QString("%1 selected, editing step %2").arg(n).arg(m_steps->currentRow() + 1) : QString("Selected step")).toUpper());
+    m_up->setEnabled(!rows.isEmpty() && rows.first() > 0);
+    m_down->setEnabled(!rows.isEmpty() && rows.last() < m_loop.steps.size() - 1);
 }
 
 void LoopsDialog::addBlock(const QString &kind)
@@ -962,70 +995,102 @@ void LoopsDialog::addStep(const QString &kind)
 
 void LoopsDialog::moveStep(int by)
 {
-    const int row = m_steps->currentRow(), to = row + by;
-    if (row < 0 || to < 0 || to >= m_loop.steps.size())
+    QList<int> rows = m_steps->selectedRows();
+    const int current = m_steps->currentRow();
+    if (rows.isEmpty() || rows.first() + by < 0 || rows.last() + by >= m_loop.steps.size())
         return;
-    m_loop.steps.swapItemsAt(row, to);
+    if (by > 0)
+        std::reverse(rows.begin(), rows.end());  // so that they don't pass each other
+    for (int &row : rows) {
+        m_loop.steps.swapItemsAt(row, row + by);
+        row += by;
+    }
     refreshStepList();
-    selectStep(to);
+    selectSteps(rows, current + by);
     setDirty(true);
 }
 
 // An If takes along what is in it. Its Else and End if move alone, to change what that is.
-QPair<int, int> LoopsDialog::movedWith(int row) const
+QList<int> LoopsDialog::movedWith(const QList<int> &rows) const
 {
-    return m_loop.steps[row].type == "if" ? m_loop.span(row) : QPair<int, int>(row, 1);
+    QSet<int> all;
+    for (int row : rows) {
+        const auto [first, count] = m_loop.steps[row].type == "if" ? m_loop.span(row) : QPair<int, int>(row, 1);
+        for (int i = 0; i < count; ++i)
+            all << first + i;
+    }
+    QList<int> sorted = all.values();
+    std::sort(sorted.begin(), sorted.end());
+    return sorted;
 }
 
-void LoopsDialog::moveSteps(int row, int to)
+void LoopsDialog::moveSteps(const QList<int> &rows, int row, int to)
 {
-    if (row < 0 || row >= m_loop.steps.size())
-        return;
-    const auto [first, count] = movedWith(row);
-    if (to >= first && to <= first + count)
-        return;
-    const QList<LoopStep> moved = m_loop.steps.mid(first, count);
-    m_loop.steps.remove(first, count);
-    if (to > first)
-        to -= count;
-    for (int i = 0; i < count; ++i)
+    const QList<int> selected = m_steps->selectedRows();
+    QList<LoopStep> moved;
+    for (int i = int(rows.size()) - 1; i >= 0; --i)
+        moved.prepend(m_loop.steps.takeAt(rows[i]));
+    QList<int> now;  // where the selected ones are then, without those that an If took along
+    for (int i = 0; i < moved.size(); ++i) {
         m_loop.steps.insert(to + i, moved[i]);
+        if (selected.contains(row) && selected.contains(rows[i]))
+            now << to + i;
+    }
     refreshStepList();
-    selectStep(to);
+    selectSteps(now, to + int(rows.indexOf(row)));
     setDirty(true);
 }
 
 void LoopsDialog::duplicateStep()
 {
-    const int row = m_steps->currentRow();
-    if (row < 0)
+    const QList<int> selected = m_steps->selectedRows();
+    if (selected.isEmpty())
         return;
-    const auto [first, count] = m_loop.span(row);
-    if (m_loop.steps.size() + count > Loop::kMaxSteps)
+    // Else or End if alone would break the loop, so their If is copied too.
+    QSet<int> all;
+    for (int row : selected) {
+        const auto [first, count] = m_loop.span(row);
+        if (count == 1 && m_loop.steps[row].isBlock())
+            return message("This part of an If can't be duplicated on its own.", false);
+        for (int i = 0; i < count; ++i)
+            all << first + i;
+    }
+    if (m_loop.steps.size() + all.size() > Loop::kMaxSteps)
         return message(QString("A loop can have up to %1 steps.").arg(Loop::kMaxSteps), false);
-    if (count == 1 && m_loop.steps[row].isBlock())
-        return message("This part of an If can't be duplicated on its own.", false);
-    const QList<LoopStep> copy = m_loop.steps.mid(first, count);
-    for (int i = 0; i < count; ++i)
-        m_loop.steps.insert(first + count + i, copy[i]);
+    QList<int> rows = all.values();
+    std::sort(rows.begin(), rows.end());
+    const int to = rows.last() + 1;
+    QList<LoopStep> copy;
+    for (int row : std::as_const(rows))
+        copy << m_loop.steps[row];
+    QList<int> now;
+    for (int i = 0; i < copy.size(); ++i) {
+        m_loop.steps.insert(to + i, copy[i]);
+        now << to + i;
+    }
     refreshStepList();
-    selectStep(first + count);
+    selectSteps(selected.size() > 1 ? now : QList<int>{to}, to);
     setDirty(true);
 }
 
 void LoopsDialog::removeStep()
 {
-    const int row = m_steps->currentRow();
-    if (row < 0)
+    const QList<int> selected = m_steps->selectedRows();
+    if (selected.isEmpty())
         return;
-    // An If goes together with its Else and End if. The steps in it stay.
-    QList<int> rows = m_loop.blocks()[row].parts;
-    if (rows.size() < 2)
-        rows = {row};
-    for (int i = int(rows.size()) - 1; i >= 0; --i)
-        m_loop.steps.removeAt(rows[i]);
+    // An If goes together with its Else and End if. The steps in it stay, unless they are selected too.
+    const QList<Loop::Block> blocks = m_loop.blocks();
+    QSet<int> all(selected.begin(), selected.end());
+    for (int row : selected)
+        if (blocks[row].parts.size() > 1)
+            for (int part : blocks[row].parts)
+                all << part;
+    QList<int> rows = all.values();
+    std::sort(rows.begin(), rows.end(), std::greater<int>());
+    for (int row : std::as_const(rows))
+        m_loop.steps.removeAt(row);
     refreshStepList();
-    selectStep(qMin(row, int(m_loop.steps.size()) - 1));
+    selectStep(qMin(selected.first(), int(m_loop.steps.size()) - 1));
     setDirty(true);
 }
 
@@ -1133,9 +1198,10 @@ void LoopsDialog::showStep()
     m_pick->setText(tab ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
     m_pick->setToolTip(tab ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
     m_test->setVisible(any && t != "else" && t != "end_if" && t != "rerun" && t != "stop");
-    m_remove->setToolTip(s.isBlock() ? "Remove the If, Else and End if, but keep the steps in between" : "Remove the step");
-    m_up->setEnabled(any && row > 0);
-    m_down->setEnabled(any && row < m_loop.steps.size() - 1);
+    m_remove->setToolTip(s.isBlock() ? "Remove the If, Else and End if, but keep the steps in between that aren't selected" : "Remove the selected steps");
+    const QList<int> selected = m_steps->selectedRows();
+    m_up->setEnabled(any && !selected.isEmpty() && selected.first() > 0);
+    m_down->setEnabled(any && !selected.isEmpty() && selected.last() < m_loop.steps.size() - 1);
     m_remove->setEnabled(any);
     m_duplicate->setEnabled(any);
 }

@@ -33,6 +33,9 @@ private slots:
 
     void drag_data();
     void drag();
+    void dragSeveral_data();
+    void dragSeveral();
+    void severalSelected();
     void dragAnimates();
     void dragCancelled_data();
     void dragCancelled();
@@ -84,6 +87,8 @@ private:
     QString list() const;  // the first word of each step
     QPoint at(int row, int dy = 0) const;
     void press(QPoint p);
+    void click(int row, Qt::KeyboardModifiers modifiers = {});
+    QList<int> selected() const;
     void move(QPoint p);
     void release(QPoint p);
 

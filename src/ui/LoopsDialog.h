@@ -16,6 +16,7 @@ class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class StepList;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
@@ -70,11 +71,13 @@ private:
     void addBlock(const QString &kind);  // chosen in the BlockPicker
     void addStep(const QString &kind);
     void moveStep(int by);
-    QPair<int, int> movedWith(int row) const;  // the steps that dragging this one moves
-    void moveSteps(int row, int to);  // the step or the whole If to before row to
+    QList<int> movedWith(const QList<int> &rows) const;  // the steps that dragging these moves
+    void moveSteps(const QList<int> &rows, int row, int to);  // see StepList::onMove
     void duplicateStep();
     void removeStep();
     void selectStep(int row);
+    void selectSteps(const QList<int> &rows, int current);  // current: the one that can be edited
+    void selectionChanged();
     void showStep();
     void fillInner(const QString &chosen);  // the loops that a step can run
     QStringList variableNames() const;      // that this loop and those that it runs set
@@ -111,7 +114,9 @@ private:
     QString m_testSerial;
     int m_followed = -1;     // the running row that was last scrolled to
 
-    QListWidget *m_names, *m_steps;
+    QListWidget *m_names;
+    StepList *m_steps;
+    QLabel *m_selected;  // which step can be edited
     QLineEdit *m_label, *m_name, *m_text, *m_id, *m_tabId, *m_variable, *m_popups;
     QSpinBox *m_rounds, *m_index, *m_x, *m_y, *m_width, *m_height, *m_count;
     QDoubleSpinBox *m_pause, *m_seconds;

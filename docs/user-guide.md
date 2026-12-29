@@ -292,11 +292,18 @@ A loop is a list of steps that runs on a phone from top to bottom, a set number 
 
 To avoid moving steps by accident, untick **Drag steps** below the list. Dragging then does nothing, while **UP** and **DOWN** still work. Ant Manager remembers the choice.
 
+**To move several steps at once,** select them first, then drag any one of them:
+
+- **Ctrl+click** adds a step to the selection or takes it out. **Shift+click** selects everything up to that step, and Ctrl+A all steps.
+- Steps that are apart gather under the mouse, and land one below the other in the same order.
+- **UP**, **DOWN**, **DUPLICATE** and **REMOVE** also work on all selected steps. One **UNDO** takes it back.
+- A click on one of them, without dragging, selects only that step. The fields on the right are always for one step; the line above them says which.
+
 **To name a step,** select it and fill in **Name** at the top right, or press F2. The steps, the dashboard, the log and the run history then show that name. The field shows the default name in grey, such as `Tap "Send"`; empty it to use that one again. In the list of steps, point at a named step to see what it does.
 
 **UNDO** and **REDO** (Ctrl+Z, Ctrl+Shift+Z) go back and forth through all changes of the loop since you opened it, also after saving. Typing in one field counts as one change.
 
-**DUPLICATE** (Ctrl+D) adds a copy of the step below it. For an If, it copies the whole If with the steps in it.
+**DUPLICATE** (Ctrl+D) adds a copy of the selected steps below them. For an If, it copies the whole If with the steps in it.
 
 **Rerun the loop** skips the rest of the steps and starts again at round 1, after the pause between rounds. Variables keep their values. **At most** limits how often this step does so in one run; after that, the loop goes on with the next step. Put it in an If to rerun only when something went wrong.
 

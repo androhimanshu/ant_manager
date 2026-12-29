@@ -9,7 +9,9 @@
 #include <QScrollBar>
 #include <QStyle>
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
 
 static constexpr double kSlideMs = 55;  // the time in which a row covers about two thirds of its way
 static constexpr int kEdge = 28;        // near the top and bottom, dragging scrolls
@@ -18,6 +20,7 @@ static constexpr double kScrollSpeed = 0.5;  // pixels per ms, at the very edge
 StepList::StepList(QWidget *parent) : QListWidget(parent)
 {
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setSelectionMode(QAbstractItemView::ExtendedSelection);
     // Rows that come or go while dragging, such as with Ctrl+D, end it.
     connect(model(), &QAbstractItemModel::modelReset, this, &StepList::reset);
     connect(model(), &QAbstractItemModel::rowsInserted, this, &StepList::reset);
@@ -34,6 +37,15 @@ void StepList::setCanDrag(bool on)
         reset();
 }
 
+QList<int> StepList::selectedRows() const
+{
+    QList<int> rows;
+    for (const QModelIndex &i : selectionModel()->selectedRows())
+        rows << i.row();
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
 double StepList::scrolled() const { return verticalScrollBar()->value(); }
 
 void StepList::mousePressEvent(QMouseEvent *e)
@@ -42,9 +54,13 @@ void StepList::mousePressEvent(QMouseEvent *e)
         return;
     reset();
     m_dragged = false;
-    QListWidget::mousePressEvent(e);
     m_pressPos = e->position().toPoint();
-    m_pressed = e->button() == Qt::LeftButton ? row(itemAt(m_pressPos)) : -1;
+    const int pressed = e->button() == Qt::LeftButton ? row(itemAt(m_pressPos)) : -1;
+    const QList<int> selected = selectedRows();
+    m_onlyClicked = e->modifiers() == Qt::NoModifier && selected.size() > 1 && selected.contains(pressed);
+    if (!m_onlyClicked)
+        QListWidget::mousePressEvent(e);
+    m_pressed = pressed;
 }
 
 void StepList::mouseMoveEvent(QMouseEvent *e)
@@ -71,9 +87,12 @@ void StepList::mouseReleaseEvent(QMouseEvent *e)
             updateSlot();
             endDrag(true);
         }
+        const int clicked = std::exchange(m_onlyClicked, false) && !m_dragged ? m_pressed : -1;
         m_pressed = -1;
         if (m_dragged)  // or the list would select the row under the mouse
             return setState(NoState);
+        if (clicked >= 0 && clicked < count())
+            return setCurrentRow(clicked);
     }
     QListWidget::mouseReleaseEvent(e);
 }
@@ -109,11 +128,23 @@ void StepList::startDrag()
         m_tops << r.top() + scrolled();
         m_heights << r.height();
     }
-    const auto [first, rows] = span ? span(m_pressed) : QPair<int, int>(m_pressed, 1);
-    m_first = m_slot = first;
-    m_count = rows;
+    const QList<int> selected = selectedRows();
+    m_lifted = selected.contains(m_pressed) ? selected : QList<int>{m_pressed};
+    if (movedWith)
+        m_lifted = movedWith(m_lifted);
     m_shift = QList<double>(count(), 0);
-    m_grab = m_pressPos.y() + scrolled() - m_tops[first];
+    m_apart = QList<double>(m_lifted.size(), 0);
+    m_grab = m_pressPos.y() + scrolled() - m_tops[m_pressed];
+    for (int i = 0; m_lifted[i] != m_pressed; ++i)
+        m_grab += m_heights[m_lifted[i]];
+    // They start where they are, and gather from there.
+    const QPoint mouse = std::exchange(m_mouse, m_pressPos);
+    double place = liftedTop();
+    for (int i = 0; i < m_lifted.size(); ++i) {
+        m_apart[i] = m_tops[m_lifted[i]] - place;
+        place += m_heights[m_lifted[i]];
+    }
+    m_mouse = mouse;
     m_lift = 0;
     m_dragging = m_dragged = true;
     viewport()->setCursor(Qt::ClosedHandCursor);
@@ -122,26 +153,29 @@ void StepList::startDrag()
 
 void StepList::endDrag(bool move)
 {
-    const int from = m_pressed, first = m_first, rows = m_count, slot = m_slot;
+    const int from = m_pressed, slot = m_slot;
+    const QList<int> rows = m_lifted;
     m_dragging = false;
     m_pressed = -1;
     viewport()->unsetCursor();
-    if (!move || slot == first) {
-        m_slot = first;
-        return animate();  // back to where it was
-    }
+    bool same = true;  // they are where they were
+    for (int i = 0; i < rows.size(); ++i)
+        same = same && rows[i] == slot + i;
+    if (!move || same)
+        return animate();  // back to where they were
 
     // Move the steps now, and let the new rows slide on from where the old ones are drawn.
     QList<double> drawn;
     for (int i = 0; i < m_tops.size(); ++i)
         drawn << m_tops[i] + m_shift[i];
-    const QList<double> lifted = drawn.mid(first, rows);
-    drawn.remove(first, rows);
-    for (int i = 0; i < rows; ++i)
+    QList<double> lifted;
+    for (int i = int(rows.size()) - 1; i >= 0; --i)
+        lifted.prepend(drawn.takeAt(rows[i]));
+    for (int i = 0; i < lifted.size(); ++i)
         drawn.insert(slot + i, lifted[i]);
     const double lift = m_lift;
     const int scroll = verticalScrollBar()->value();
-    onMove(from, slot > first ? slot + rows : slot);
+    onMove(rows, from, slot);
     if (count() != drawn.size())
         return reset();
     doItemsLayout();
@@ -156,8 +190,9 @@ void StepList::endDrag(bool move)
         m_heights << r.height();
         m_shift << drawn[i] - m_tops[i];
     }
-    m_first = m_slot = slot;
-    m_count = rows;
+    m_lifted.clear();
+    for (int i = 0; i < rows.size(); ++i)
+        m_lifted << slot + i;
     m_lift = lift;
     animate();
 }
@@ -186,13 +221,34 @@ double StepList::slotTop() const
     return top;
 }
 
+double StepList::liftedHeight() const
+{
+    double height = 0;
+    for (int i : m_lifted)
+        height += m_heights[i];
+    return height;
+}
+
+double StepList::liftedTop() const
+{
+    const double end = m_tops.last() + m_heights.last() - liftedHeight();
+    return qBound(m_tops.first(), m_mouse.y() + scrolled() - m_grab, qMax(m_tops.first(), end));
+}
+
+// They stay with the mouse, without a delay.
+void StepList::placeLifted()
+{
+    double place = liftedTop();
+    for (int i = 0; i < m_lifted.size(); ++i) {
+        const int row = m_lifted[i];
+        m_shift[row] = place + m_apart[i] - m_tops[row];
+        place += m_heights[row];
+    }
+}
+
 void StepList::updateSlot()
 {
-    double block = 0;
-    for (int i = m_first; i < m_first + m_count; ++i)
-        block += m_heights[i];
-    const double end = m_tops.last() + m_heights.last() - block;
-    const double top = qBound(m_tops.first(), m_mouse.y() + scrolled() - m_grab, qMax(m_tops.first(), end));
+    const double top = liftedTop();
 
     // The nearest place between the others.
     m_slot = 0;
@@ -205,10 +261,7 @@ void StepList::updateSlot()
         place += m_heights[i];
         ++m_slot;
     }
-    // The lifted rows stay with the mouse, without a delay.
-    const double by = top - m_tops[m_first];
-    for (int i = m_first; i < m_first + m_count; ++i)
-        m_shift[i] = by;
+    placeLifted();
     viewport()->update();
 }
 
@@ -236,22 +289,22 @@ void StepList::timerEvent(QTimerEvent *e)
             const double by = qBound(-1.0, near / kEdge, 1.0) * kScrollSpeed * ms;
             verticalScrollBar()->setValue(verticalScrollBar()->value() + int(by < 0 ? std::floor(by) : std::ceil(by)));
         }
+        for (double &apart : m_apart)
+            apart = std::abs(apart) < 0.5 ? 0 : apart * (1 - part);
         updateSlot();
     }
 
-    double block = 0;
-    for (int i = m_first; i < m_first + m_count; ++i)
-        block += m_heights[i];
+    const double block = liftedHeight();
     bool moving = false;
     double top = m_tops.first();
     for (int i = 0, above = 0; i < m_tops.size(); ++i) {
-        double target = 0;
-        if (!isLifted(i)) {
+        double target = 0;  // once they are dropped, each row goes to its place
+        if (m_dragging) {
+            if (isLifted(i))
+                continue;
             target = top + (above >= m_slot ? block : 0) - m_tops[i];
             top += m_heights[i];
             ++above;
-        } else if (m_dragging) {
-            continue;
         }
         m_shift[i] += (target - m_shift[i]) * part;
         if (std::abs(target - m_shift[i]) < 0.5)
@@ -288,37 +341,45 @@ void StepList::paintEvent(QPaintEvent *e)
         p.restore();
     };
 
-    QRectF block = rowRect(m_first);
-    for (int i = m_first + 1; i < m_first + m_count; ++i)
-        block |= rowRect(i);
+    QList<QRectF> blocks;  // of lifted rows. They can still be apart
+    for (int i : m_lifted) {
+        const QRectF r = rowRect(i);
+        if (!blocks.isEmpty() && std::abs(blocks.last().bottom() - r.top()) < 1)
+            blocks.last() |= r;
+        else
+            blocks << r;
+    }
     if (m_dragging) {  // the place it would land in
         QColor line(Theme::Cyan);
         line.setAlphaF(0.55 * m_lift);
         p.setPen(QPen(line, 1, Qt::DashLine));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(QRectF(0, slotTop() - scroll, width, block.height()).adjusted(3, 3, -3, -3), 3, 3);
+        p.drawRoundedRect(QRectF(0, slotTop() - scroll, width, liftedHeight()).adjusted(3, 3, -3, -3), 3, 3);
     }
     for (int i = 0; i < count(); ++i)
         if (!isLifted(i))
             draw(i);
 
     // The lifted rows go on top, on a lighter ground with a glow, as a shadow would not show on black.
-    p.setPen(Qt::NoPen);
-    for (int i = 5; i > 0; --i) {
-        QColor glow(Theme::Cyan);
-        glow.setAlphaF(0.05 * m_lift);
-        p.setBrush(glow);
-        p.drawRoundedRect(block.adjusted(0, -i, 0, i), 4, 4);
-    }
     const QColor from(Theme::Display), to(Theme::Cabin);
     auto mix = [&](int a, int b) { return int(a + (b - a) * m_lift); };
-    p.setBrush(QColor(mix(from.red(), to.red()), mix(from.green(), to.green()), mix(from.blue(), to.blue())));
-    p.drawRoundedRect(block, 3, 3);
-    for (int i = m_first; i < m_first + m_count; ++i)
+    p.setPen(Qt::NoPen);
+    for (const QRectF &block : std::as_const(blocks)) {
+        for (int i = 5; i > 0; --i) {
+            QColor glow(Theme::Cyan);
+            glow.setAlphaF(0.05 * m_lift);
+            p.setBrush(glow);
+            p.drawRoundedRect(block.adjusted(0, -i, 0, i), 4, 4);
+        }
+        p.setBrush(QColor(mix(from.red(), to.red()), mix(from.green(), to.green()), mix(from.blue(), to.blue())));
+        p.drawRoundedRect(block, 3, 3);
+    }
+    for (int i : m_lifted)
         draw(i);
     QColor edge(Theme::Cyan);
     edge.setAlphaF(m_lift);
     p.setPen(QPen(edge, 1.5));
     p.setBrush(Qt::NoBrush);
-    p.drawRoundedRect(block.adjusted(1, 1, -1, -1), 3, 3);
+    for (const QRectF &block : std::as_const(blocks))
+        p.drawRoundedRect(block.adjusted(1, 1, -1, -1), 3, 3);
 }
