@@ -317,8 +317,8 @@ QWidget *LoopsDialog::buildStepForm()
         {"A variable", "variable"},
         {"The battery is below", "battery"},
         {"A CAPTCHA appears", "captcha"},
-        {"A tab ID is open", "tab"},
-        {"A tab ID isn't open", "not_tab"},
+        {"A tab is open", "tab"},
+        {"A tab isn't open", "not_tab"},
     };
     for (const auto &[name, check] : checks)
         m_check->addItem(name, check);
@@ -1089,7 +1089,7 @@ void LoopsDialog::showStep()
     m_loading = false;
 
     const QString t = any ? s.type : QString();
-    const bool tab = any && s.isTab();
+    const bool tab = any && (s.isTab() || s.checksTab());
     const bool text = t.startsWith("open") || t == "tap" || t == "type" || t == "wait_page" || t == "wait_text"
                       || (t == "if" && s.checkHasText()) || t == "command" || t == "set" || t == "wait_battery" || t == "name_tab" || (any && s.isTabText());
     const bool compares = t == "if" && s.check == "variable";
@@ -1105,7 +1105,7 @@ void LoopsDialog::showStep()
     m_insert->setVisible(text);
     m_form->setRowVisible(m_tabBy, tab);
     m_form->setRowVisible(m_tabId, t.startsWith("open"));
-    m_form->setRowVisible(m_index, t == "tap" || (tab && !s.isOpenTab() && !s.isTabId()));
+    m_form->setRowVisible(m_index, t == "tap" || (any && s.isTabNumber()) || (any && s.isTab() && !s.isOpenTab() && !s.isTabId()));
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_index)))
         l->setText(s.isTabNumber() ? "Number" : "Match");
     m_index->setToolTip(s.isTabNumber() ? "Its place in the tab overview. It changes when tabs are opened, closed or moved."
@@ -1128,7 +1128,7 @@ void LoopsDialog::showStep()
     if (auto *l = qobject_cast<QLabel *>(m_form->labelForField(m_seconds)))
         l->setText(t == "wait" ? "Time" : t == "if" && s.check != "command" ? "Wait up to" : "Give up after");
     labelText(s);
-    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || (tab && !s.isOpenTab() && !s.isTabId()) || t == "wait_text" || (any && s.isRead())
+    m_pick->setVisible(t == "tap" || t == "tap_area" || t == "tap_element" || t == "tap_at" || (tab && !s.isOpenTab() && !s.hasTabId()) || t == "wait_text" || (any && s.isRead())
                        || (any && s.looksAtPage()));
     m_pick->setText(tab ? "PICK FROM OPEN TABS" : "PICK FROM SCREEN");
     m_pick->setToolTip(tab ? "Choose from the tabs that are open now" : "Click something on a picture of the phone's screen");
@@ -1163,7 +1163,7 @@ void LoopsDialog::labelText(const LoopStep &s)
         example = "news";
         tip = s.type == "name_tab" ? "Other steps can then switch to the tab that is shown now, or close it, with this ID"
                                    : "The Tab ID that a step gave the tab, such as Open an address";
-    } else if (s.isTab()) {
+    } else if (s.isTab() || s.checksTab()) {
         example = "example.com";
         tip = "A part of the address or title of the tab";
     } else if (what == "variable") {
@@ -1223,8 +1223,8 @@ void LoopsDialog::readStep()
     s.id = id;
     s.check = m_check->currentData().toString();
     s.name = m_variable->text().trimmed();
-    s.from = (s.isTab() ? m_tabBy : m_from)->currentData().toString();
-    if (s.type == "tab" && s.from == "current")  // it was to close it before
+    s.from = (s.isTab() || s.checksTab() ? m_tabBy : m_from)->currentData().toString();
+    if (s.type != "close_tab" && s.from == "current")  // it was to close it before
         s.from = "text";
     s.compare = m_compare->currentData().toString();
     labelText(s);
@@ -1277,7 +1277,7 @@ void LoopsDialog::pick()
     const int row = m_steps->currentRow();
     if (row < 0)
         return;
-    if (!m_loop.steps[row].isTab()) {
+    if (!m_loop.steps[row].isTab() && !m_loop.steps[row].checksTab()) {
         pickFromScreen();
         return;
     }
@@ -1355,7 +1355,7 @@ bool LoopsDialog::pickFromScreen()
 void LoopsDialog::chooseTab()
 {
     const int row = m_steps->currentRow();
-    if (row < 0 || !m_loop.steps[row].isTab())
+    if (row < 0 || (!m_loop.steps[row].isTab() && !m_loop.steps[row].checksTab()))
         return;
     QDialog dlg(this);
     dlg.setWindowTitle("Pick from open tabs");

@@ -345,7 +345,7 @@ To switch by position, set **Find by** to **Its number**: 1 is the first tab in 
 - To switch to the tab or close it, set **Find by** to **The ID you gave it**. It is still the same tab when its page, title or place changes.
 - **Give the open tab an ID** does the same for a tab that is already open, such as one that a tap opened. Wait for its page first, with **Wait for a page**, or the tab before could get the ID. Giving an ID again moves it to the new tab.
 - It doesn't protect the loop's own tab: the next **Open an address** without a tab ID still uses that. Fill in **Tab ID** in the step that opens it instead.
-- **If a tab ID is open** checks for the tab first, for example to open it only when it isn't there.
+- **If a tab is open**, with **Find by** set to **The ID you gave it**, checks for the tab first, for example to open it only when it isn't there.
 - Opening another address with the same ID uses the same tab again, if it is still open.
 - Capitals don't matter, and variables work: with `page {round}`, every round has its own tab. Close those, or they add up.
 - Each phone has its own IDs. All loops share them, and Ant Manager forgets them when it closes. The tabs then stay open. It also can't know if you clear Chromium's data: restart it then.
@@ -393,11 +393,29 @@ To put a step in a part, select the **If** or **Else** row, or a step in it, and
 | The round is | It is one of the rounds, such as `1`, `4-6` or `every 10`. Separate several with commas. |
 | The time is | This computer's clock is in the range, such as `09:00-17:30` or `22:00-06:00`. The end isn't included. |
 | A command succeeds | A [command](#commands) ends with exit code 0 |
-| A tab ID is open | A step gave a tab this ID, and that tab is still open. It answers at once. |
-| A tab ID isn't open | No tab has this ID, or it was closed. If Chromium doesn't answer, both of these are no. |
+| A tab is open | There is such a tab, also one that isn't shown. See below. |
+| A tab isn't open | There is no such tab. If Chromium doesn't answer, both of these are no. |
 | The battery is below | The phone's battery has less than this percentage. If the level is unknown, the answer is no. |
 | A CAPTCHA appears | One that Ant Manager recognizes is on the screen and not completed yet. See below. |
 | A variable | A [variable](#variables) compares to a value in the way you choose, such as **is at least** `5` |
+
+**ADD STEP → If a tab is open** checks whether a tab exists, without switching to it. **Find by** says how to look for it:
+
+- **Address or title:** any tab with this text in its address or title, ignoring capitals. **PICK FROM OPEN TABS** fills it in. Only the first 300 characters of each address are compared.
+- **Its number:** there are at least this many tabs.
+- **The ID you gave it:** a step gave a tab this ID, and it is still open.
+
+For example, to use a tab again instead of opening another one:
+
+```text
+1.  If a tab with "example.com" is open
+2.        Switch to the tab with "example.com"
+3.  Else
+4.        Open https://example.com
+5.  End if
+```
+
+It answers at once. If a tap opens the tab, add a **Wait** step in front. Like the other tab steps, it sees only the incognito tabs while you are in incognito, and otherwise only the normal ones.
 
 **ADD STEP → If an element ID appears** sets up the If for reacting to one certain element, also one without a text. For example, to close a banner only when it is there:
 

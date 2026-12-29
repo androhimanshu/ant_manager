@@ -977,18 +977,25 @@ LoopRunner::Result LoopRunner::condition(Run &run, const LoopStep &step, QString
         const auto d = m_manager->get(run.serial);
         return answer(d && d->battery >= 0 && d->battery < LoopStep::toPercent(step.text));
     }
-    if (step.check.endsWith("tab")) {
-        const int tab = tabOf(run.serial, step.text);
+    if (step.checksTab()) {
+        const int tab = step.hasTabId() ? tabOf(run.serial, step.text) : -1;
         bool open = false;
-        if (tab >= 0) {
+        if (tab >= 0 || !step.hasTabId()) {
             int status = 0;
             const QJsonObject r = m_manager->touch(run.serial, "tabs", {}, "loop", &status);
             if (!r.value("ok").toBool()) {  // says nothing about the tab
                 *error = r.value("error").toString();
                 return Result::Failed;
             }
-            for (const auto &t : r.value("tabs").toArray())
-                open |= t.toObject().value("id").toInt(-1) == tab;
+            // Finds the same tabs as Chromium does for switching.
+            const QString text = step.text.trimmed();
+            for (const auto &v : r.value("tabs").toArray()) {
+                const QJsonObject t = v.toObject();
+                open |= step.hasTabId()      ? t.value("id").toInt(-1) == tab
+                        : step.isTabNumber() ? t.value("number").toInt() == step.index
+                                             : t.value("url").toString().contains(text, Qt::CaseInsensitive)
+                                                   || t.value("title").toString().contains(text, Qt::CaseInsensitive);
+            }
         }
         return answer(open == (step.check == "tab"));
     }

@@ -15,16 +15,16 @@ struct LoopStep {
     // wait_battery, wait_captcha, stop, if, else, end_if, name_tab (gives the open tab an id)
     static const QStringList kTypes;
     // site, not_site, page, not_page, title, text, not_text, element, not_element, front, failed, round, time, command,
-    // variable, battery, captcha, tab, not_tab: whether the tab with the id is open
+    // variable, battery, captcha, tab, not_tab: whether the tab that from describes is open
     static const QStringList kChecks;
     // text, add, list, command, page: where set gets the value from
     static const QStringList kSources;
-    static const QStringList kTabBy;  // text, number, id, current: how tab and close_tab find the tab. id: see tabId. current: only close_tab
+    static const QStringList kTabBy;  // text, number, id, current: how tab, close_tab and if tab find the tab. id: see tabId. current: only close_tab
     static const QStringList kOnFail;  // stop, retry, skip
 
     QString type = "tap";
     QString text;             // address, name, typed text, what to wait for, a sound, a value, or the loop to run
-    int index = 1;            // tap, tab, close_tab: which of several matches, or the number of the tab
+    int index = 1;            // tap, tab, close_tab: which of several matches. These and if tab: or the number of the tab
     int x = 0, y = 0;         // tap_at. tap_area: its left top corner
     int width = 0, height = 0;  // tap_area
     QString element;          // tap_area: the kind of element that has to be there, such as button. Empty = any.
@@ -36,7 +36,7 @@ struct LoopStep {
     double seconds = 20;      // wait: how long. open, wait_page, wait_text, command, if: time limit
     QString check = "site";   // if: what to check, one of kChecks
     QString name;             // set, if variable: the name of the variable
-    QString from = "text";    // set: one of kSources. tab, close_tab: one of kTabBy
+    QString from = "text";    // set: one of kSources. tab, close_tab, if tab: one of kTabBy
     QString compare = "is";   // if variable: one of Variables::comparisons()
     QString onFail = "stop";
     QString tabId;            // open, open_random: people's own name for the tab, which then is one of its own. Can be empty
@@ -57,7 +57,7 @@ struct LoopStep {
     // Whether the time is in text such as "09:00-17:30" or "22:00-06:00".
     static bool isTime(const QTime &time, const QString &text, bool *valid = nullptr);
     // What an if has: some checks have no text, or an answer without waiting.
-    bool checkHasText() const { return check != "front" && check != "failed" && check != "captcha" && !check.endsWith("element"); }
+    bool checkHasText() const { return check != "front" && check != "failed" && check != "captcha" && !check.endsWith("element") && !(checksTab() && from == "number"); }
     bool checkWaits() const { return check != "failed" && check != "round" && check != "time" && check != "variable" && check != "battery" && !check.endsWith("tab"); }
     // set: reads its value from the page. The text is what is in front of it there.
     bool isRead() const { return type == "set" && from == "page"; }
@@ -72,11 +72,12 @@ struct LoopStep {
     // Commands get variables from their environment instead of in their text, which
     // could then contain other commands.
     bool isTab() const { return type == "tab" || type == "close_tab"; }
-    bool isTabNumber() const { return isTab() && from == "number"; }
+    bool checksTab() const { return type == "if" && check.endsWith("tab"); }
+    bool isTabNumber() const { return (isTab() || checksTab()) && from == "number"; }
     bool isOpenTab() const { return type == "close_tab" && from == "current"; }  // the one that is shown
     bool isTabId() const { return isTab() && from == "id"; }
     // The text is the id of a tab.
-    bool hasTabId() const { return isTabId() || type == "name_tab" || (type == "if" && check.endsWith("tab")); }
+    bool hasTabId() const { return isTabId() || type == "name_tab" || (checksTab() && from == "id"); }
     bool isTabText() const { return isTab() && !isTabNumber() && !isOpenTab(); }  // or an id
     bool isCommand() const
     {

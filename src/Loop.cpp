@@ -159,7 +159,7 @@ QString LoopStep::defaultName(bool showTyped) const
         return text.isEmpty() ? QString("Run another loop") : "Run the loop " + q;
     if (isOpenTab())
         return "Close the open tab";
-    if (isTabNumber())
+    if (isTab() && isTabNumber())
         return QString(type == "tab" ? "Switch to tab %1" : "Close tab %1").arg(index);
     if (type == "name_tab")
         return "Give the open tab the ID " + q;
@@ -188,8 +188,9 @@ QString LoopStep::defaultName(bool showTyped) const
             return "If a CAPTCHA appears";
         if (check == "failed")
             return "If the step before failed";
-        if (check.endsWith("tab"))
-            return "If the tab with ID " + q + (check == "tab" ? " is open" : " is not open");
+        if (checksTab())
+            return "If " + (from == "id" ? "the tab with ID " + q : from == "number" ? QString("tab %1").arg(index) : "a tab with " + q)
+                   + (check == "tab" ? " is open" : " is not open");
         if (check == "round")
             return "If the round is " + text;
         if (check == "battery")
@@ -335,11 +336,13 @@ QString LoopStep::problem(bool isExpanded) const
     }
     if (hasTabId() && text.trimmed().size() > kMaxTabId)
         return QString("the tab ID is longer than %1 characters").arg(kMaxTabId);
-    if (isTab() && !kTabBy.contains(from))
+    if ((isTab() || checksTab()) && !kTabBy.contains(from))
         return "from must be one of " + kTabBy.join(", ");
     if (type == "tab" && from == "current")
         return "the open tab is already shown, choose another one";
-    if ((type == "tap" || isTab()) && (index < 1 || index > 1000))
+    if (checksTab() && from == "current")
+        return "from must be text, number or id";
+    if ((type == "tap" || isTab() || isTabNumber()) && (index < 1 || index > 1000))
         return "the match or number must be 1 to 1000";
     if (isById() && id.isEmpty())
         return "choose the element on the screen";
@@ -386,11 +389,11 @@ QJsonObject LoopStep::toJson() const
         o["check"] = check;
     if (type == "set" || (type == "if" && check == "variable"))
         o["name"] = name;
-    if (type == "set" || isTab())
+    if (type == "set" || isTab() || checksTab())
         o["from"] = from;
     if (type == "if" && check == "variable")
         o["compare"] = compare;
-    if ((type == "tap" && index != 1) || (isTab() && !isOpenTab() && !isTabId()))
+    if ((type == "tap" && index != 1) || (isTab() && !isOpenTab() && !isTabId()) || isTabNumber())
         o["index"] = index;
     if (type == "tap_at" || type == "tap_area") {
         o["x"] = x;
@@ -443,7 +446,7 @@ LoopStep LoopStep::fromJson(const QJsonObject &o)
     s.seconds = o.value("seconds").toDouble(s.type == "wait" ? 1 : s.type == "if" ? 5 : s.type == "command" ? 30 : 20);
     s.check = o.value("check").toString("site");
     s.name = o.value("name").toString();
-    s.from = o.value("from").toString("text");
+    s.from = o.value("from").toString(s.checksTab() ? "id" : "text");  // an if tab was always about an id before
     s.compare = o.value("compare").toString("is");
     if (s.type == "set" && !o.contains("seconds"))
         s.seconds = 30;

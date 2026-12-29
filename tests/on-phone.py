@@ -192,7 +192,7 @@ class Phone:
             {"type": "wait_page", "text": first, "seconds": 5},  # still the open one
             {"type": "name_tab", "text": "again"},  # another ID for the open one
             by_id("close_tab", "again"),
-            {"type": "if", "check": "tab", "text": "first"},
+            {"type": "if", "check": "tab", "from": "id", "text": "first"},
             {"type": "else"},
             {"type": "end_if"},
         ])
@@ -203,6 +203,19 @@ class Phone:
             self.check("their IDs are gone", all(r[9] == "no" for r in rounds), rounds)
             self.check("both are closed", all(t["url"] not in (first, second) for t in now), len(now))
             self.check("the others are still open", before <= {t["id"] for t in now}, len(now))
+
+    def if_tab(self):
+        """Looks for tabs by address, title and number, without showing or closing one."""
+        def look(check, by, text="", number=1):
+            return [{"type": "if", "check": check, "from": by, "text": text, "index": number}, {"type": "end_if"}]
+        self.save("If tab", [OPEN] + look("tab", "text", "localhost:8123") + look("tab", "text", "LOOP TEST page")
+                  + look("tab", "text", "nowhere.example") + look("not_tab", "text", "nowhere.example")
+                  + look("tab", "number") + look("tab", "number", number=1000))
+        before = {t["id"] for t in self.open_tabs() if ":8123/" not in t["url"]}
+        rounds, doing = self.run("If tab", 1)
+        if self.finished("Looking for tabs", rounds, doing):
+            self.check("it finds those that are open", rounds[0][1::2] == ["yes", "yes", "no", "yes", "yes", "no"], rounds)
+            self.check("no tab was closed", before <= {t["id"] for t in self.open_tabs()})
 
     def keyboard(self):
         """Scrolls while the keyboard is open, which covers the place where swipes usually start."""
@@ -446,6 +459,7 @@ def main():
         phone.tabs()
         phone.close_tab()
         phone.tab_ids()
+        phone.if_tab()
         phone.keyboard()
         phone.loops()
         phone.serial_no()

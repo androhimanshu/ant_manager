@@ -667,7 +667,23 @@ void WindowTest::tabId()
     add("Give the open tab an ID");
     QTest::keyClicks(field("news"), "found");
     QCOMPARE(m_steps->item(2)->text(), QString("Give the open tab the ID \"found\""));
-    add("If a tab ID is open");
+    add("If a tab is open");
+    const auto findBy = [&](const QString &how) {
+        for (QComboBox *c : m_dialog->findChildren<QComboBox *>())
+            if (c->isVisible() && c->findData("number") >= 0 && c->findData("id") >= 0) {
+                QCOMPARE(c->findData("current"), -1);
+                c->setCurrentIndex(c->findData(how));
+            }
+    };
+    QVERIFY(field("example.com") && button("PICK FROM OPEN TABS")->isVisible());
+    QTest::keyClicks(field("example.com"), "b.org");
+    QCOMPARE(m_steps->item(3)->text(), QString("If a tab with \"b.org\" is open"));
+    findBy("number");
+    QVERIFY(!field("example.com"));
+    QCOMPARE(m_steps->item(3)->text(), QString("If tab 1 is open"));
+    findBy("id");
+    QVERIFY(!button("PICK FROM OPEN TABS")->isVisible());
+    field("news")->clear();
     QTest::keyClicks(field("news"), "found");
     QVERIFY2(m_steps->item(3)->text().contains("If the tab with ID \"found\" is open"), qPrintable(m_steps->item(3)->text()));
 }

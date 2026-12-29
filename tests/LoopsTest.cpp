@@ -342,6 +342,7 @@ void LoopsTest::nameOpenTab()
     auto ifTab = [](const QString &check, const QString &id) {
         LoopStep s = step("if", id);
         s.check = check;
+        s.from = "id";
         return s;
     };
     LoopStep back = step("tab", "found"), close = step("close_tab", "found");
@@ -361,6 +362,41 @@ void LoopsTest::nameOpenTab()
     open.from = "current";
     QCOMPARE(run(*m_runner, loopOf({step("tab", "a.com"), step("name_tab", "gone"), open, ifTab("not_tab", "gone"), step("end_if")})).results,
              QStringList({"done", "done", "done", "yes", ""}));
+}
+
+// Any tab, not only one that a step gave an ID.
+void LoopsTest::ifTabIsOpen()
+{
+    auto ifTab = [](const QString &check, const QString &from, const QString &text, int number = 1) {
+        LoopStep s = step("if", text);
+        s.check = check;
+        s.from = from;
+        s.index = number;
+        return s;
+    };
+    const auto results = [&](const QList<LoopStep> &checks) {
+        QList<LoopStep> steps{step("open", kPage), set("site", "b.org")};
+        for (const LoopStep &c : checks)
+            steps << c << step("end_if");
+        const Outcome o = run(*m_runner, loopOf(steps));
+        QStringList answers;
+        for (int i = 2; i < o.results.size(); i += 2)
+            answers << o.results[i];
+        return answers;
+    };
+    QCOMPARE(results({ifTab("tab", "text", "b.org"), ifTab("tab", "text", " TAB B "), ifTab("tab", "text", "{site}"),
+                      ifTab("tab", "text", "nowhere.example"), ifTab("not_tab", "text", "nowhere.example"), ifTab("not_tab", "text", "b.org")}),
+             QStringList({"yes", "yes", "yes", "no", "yes", "no"}));
+    QCOMPARE(results({ifTab("tab", "number", "", 1), ifTab("tab", "number", "", 900), ifTab("not_tab", "number", "", 900),
+                      ifTab("tab", "id", "b.org"), ifTab("not_tab", "id", "b.org")}),  // that is no ID
+             QStringList({"yes", "no", "yes", "no", "yes"}));
+    // It only looks: no tab is shown or closed.
+    for (const QString &call : FakePhones::calls("FAKE1"))
+        QVERIFY2(!call.startsWith("tab ") && !call.startsWith("close_tab"), qPrintable(call));
+    // Gone after it is closed.
+    QCOMPARE(run(*m_runner, loopOf({step("open", kPage), ifTab("tab", "text", "b.org"), step("close_tab", "b.org"), step("end_if"),
+                                    ifTab("tab", "text", "b.org"), step("end_if")})).results,
+             QStringList({"done", "yes", "done", "", "no", ""}));
 }
 
 // Or every round would leave another tab.

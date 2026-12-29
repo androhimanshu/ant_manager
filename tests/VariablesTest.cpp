@@ -103,6 +103,23 @@ void VariablesTest::wrongStepsAreRefused()
     tab.index = 1;
     tab.from = "current";  // only for closing
     QVERIFY(!tab.problem().isEmpty());
+    // Loops from before tabs could be found in other ways: the text is an ID.
+    QJsonObject old{{"type", "if"}, {"check", "tab"}, {"text", "news"}};
+    QCOMPARE(LoopStep::fromJson(old).describe(), QString("If the tab with ID \"news\" is open"));
+    LoopStep ifTab = step("if", "example.com");
+    ifTab.check = "not_tab";
+    QCOMPARE(LoopStep::fromJson(ifTab.toJson()).describe(), QString("If a tab with \"example.com\" is not open"));
+    ifTab.text.clear();
+    QVERIFY(!ifTab.problem().isEmpty());
+    ifTab.from = "number";
+    ifTab.index = 3;
+    QVERIFY(ifTab.problem().isEmpty());
+    QCOMPARE(LoopStep::fromJson(ifTab.toJson()).describe(), QString("If tab 3 is not open"));
+    ifTab.index = 0;
+    QVERIFY(!ifTab.problem().isEmpty());
+    ifTab.index = 1;
+    ifTab.from = "current";
+    QVERIFY(!ifTab.problem().isEmpty());
     LoopStep named = step("open", "https://example.com");
     named.tabId = QString(61, 'a');
     QVERIFY(!named.problem().isEmpty());

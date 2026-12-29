@@ -40,6 +40,7 @@ private slots:
     void closeOpenTab();
     void tabsWithIds();
     void nameOpenTab();
+    void ifTabIsOpen();
     void switchToMissingTab();
     void openGoesBackToItsTab();
     void sounds();
