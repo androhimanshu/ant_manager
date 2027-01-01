@@ -39,7 +39,8 @@ private:
 
     QWidget *m_canvas;
     QTimer *m_flow;                    // moves the arrows on busy wires
-    qreal m_shift = 0;
+    qreal m_shift = 0;                 // arrow position on busy wires
+    qreal m_waitingShift = 0;          // pulse position on waiting wires
     QHash<QString, PhoneModule *> m_modules;
     QList<PhoneModule *> m_side[2];    // left, right; phones keep their side
     int m_cols = 1;

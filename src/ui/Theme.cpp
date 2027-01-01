@@ -41,8 +41,8 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QPushButton {
     background: @face; color: @legend; border: 1px solid @bezel; border-radius: 3px;
     padding: 7px 12px; font-weight: bold; font-size: 11px; }
-QPushButton:hover { border-color: @legendDim; }
-QPushButton:pressed { background: #12171A; padding-top: 8px; padding-bottom: 6px; }
+QPushButton:hover { background: #12171A; border-color: @panelHi; }
+QPushButton:pressed { background: #0C1013; border-color: @cyan; padding-top: 8px; padding-bottom: 6px; }
 QPushButton:focus { border: 2px solid @cyan; }
 QPushButton:disabled { color: @unlit; background: #262D33; border-color: #1A1F23; }
 QPushButton#start { background: @green; color: #06180E; padding: 9px 22px; }
@@ -59,8 +59,12 @@ QPushButton#small { padding: 5px 2px; font-size: 10px; }
 QPushButton[glow="true"] { background: @amber; color: #1F1300; border-color: @amber; }
 QPushButton[glow="true"]:hover { background: #FFBE5C; }
 QPushButton#quiet { background: transparent; border: 1px solid @panelLo; color: @legendDim; }
-QPushButton#quiet:hover { color: @legend; border-color: @legendDim; }
+QPushButton#quiet:hover { background: rgba(241, 243, 238, 6%); color: @legend; border-color: @panelHi; }
 QPushButton#quiet:focus { border: 2px solid @cyan; }
+
+QFrame#card { background: @cabin; border: 1px solid @bezel; border-radius: 4px; }
+QFrame#card:hover { border-color: @panelHi; }
+QFrame#card:focus { border: 2px solid @cyan; }
 
 QLineEdit, QSpinBox, QDoubleSpinBox {
     background: @face; border: 1px solid @bezel; border-radius: 3px; padding: 6px 8px;
@@ -116,9 +120,17 @@ QListWidget#loops, QListWidget#steps { background: @display; border: 1px solid @
 QListWidget#loops::item { padding: 8px 6px; border-left: 3px solid transparent; }
 QListWidget#loops::item:hover { background: #12181C; }
 QListWidget#loops::item:selected { background: #1B2C35; color: @legend; border-left: 3px solid @cyan; }
+QListWidget#steps::item { padding: 6px 4px; border-left: 3px solid transparent; }
+QListWidget#steps::item:hover { background: rgba(72, 210, 242, 8%); }
+QListWidget#steps::item:selected { background: #1B2C35; color: @legend; border-left: 3px solid @cyan; }
+
 QFrame#card { background: @cabin; border: 1px solid @bezel; border-radius: 4px; }
+QFrame#card:hover { border-color: @panelHi; }
+QFrame#card:focus { border: 2px solid @cyan; }
+
 QProgressBar { background: @bezel; border: none; border-radius: 3px; }
 QProgressBar::chunk { background: @green; border-radius: 3px; }
+QProgressBar::chunk:indeterminate { background: @cyan; }
 QProgressBar[failed="true"]::chunk { background: @amber; }
 QTableWidget { background: @display; alternate-background-color: @display; border: 1px solid @bezel; border-radius: 4px;
     outline: none; }
@@ -130,10 +142,10 @@ QDialog, QMessageBox { background: @panel; }
 QToolTip { background: @face; color: @legend; border: 1px solid @panelLo; }
 )";
     const std::pair<const char *, QString> vars[] = {
-        {"@cabin", Cabin},   {"@panelLo", PanelLo}, {"@panel", Panel},     {"@legendDim", LegendDim},
-        {"@legend", Legend}, {"@face", Face},       {"@bezel", Bezel},     {"@unlit", Unlit},
-        {"@cyan", Cyan},     {"@green", Green},     {"@display", Display}, {"@sans", Sans},
-        {"@red", Red},     {"@amber", Amber},
+        {"@cabin", Cabin},   {"@panelLo", PanelLo}, {"@panelHi", PanelHi}, {"@panel", Panel},
+        {"@legendDim", LegendDim}, {"@legend", Legend}, {"@face", Face},       {"@bezel", Bezel},
+        {"@unlit", Unlit},   {"@cyan", Cyan},     {"@green", Green},     {"@display", Display},
+        {"@sans", Sans},     {"@red", Red},     {"@amber", Amber},
     };
     for (const auto &[k, v] : vars)
         s.replace(k, v);

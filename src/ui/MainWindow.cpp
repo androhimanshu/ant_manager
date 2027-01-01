@@ -15,6 +15,7 @@
 #include "ScreensDialog.h"
 #include "SettingsDialog.h"
 #include "Theme.h"
+#include "Toast.h"
 #include "TouchDialog.h"
 #include "Widgets.h"
 
@@ -280,11 +281,14 @@ void MainWindow::build()
     connect(m_network, &NetworkView::personDone, m_runner, &LoopRunner::personIsDone);
     connect(m_network, &NetworkView::touchRequested, this, &MainWindow::openTouch);
     wl->addWidget(m_network, 1);
-    m_empty = new QLabel("No phones found. Plug a phone in over USB with USB debugging turned on, "
+    m_empty = new QLabel("<b>No phones found.</b><br><br>"
+                         "Plug a phone in over USB with USB debugging turned on, "
                          "or add a Wi-Fi phone by its IP address above.");
     m_empty->setWordWrap(true);
     m_empty->setAlignment(Qt::AlignCenter);
-    m_empty->setStyleSheet("color: " + LegendDim + "; padding: 12px;");
+    m_empty->setStyleSheet("color: " + LegendDim + "; font-size: 13px; padding: 24px; "
+                           "border: 2px dashed " + PanelLo + "; border-radius: 8px; "
+                           "background: rgba(0,0,0,40);");
     wl->addWidget(m_empty);
     split->addWidget(map);
 
@@ -436,6 +440,10 @@ bool MainWindow::startLoop(const QString &name, const QStringList &serials, int 
     }
     if (!ok)
         beep(Sound::LoopFailed);
+    else
+        toast(QString("Loop \"%1\" started on %2 phone%3")
+                  .arg(name).arg(serials.size()).arg(serials.size() == 1 ? "" : "s"),
+              2500, Theme::Green);
     return ok;
 }
 
@@ -497,14 +505,22 @@ void MainWindow::beep(Sound::Event event)
         Sound::play(event);
 }
 
+void MainWindow::toast(const QString &text, int ms, const QString &color)
+{
+    Toast::show(this, text, ms, color.isEmpty() ? Theme::Legend : color);
+}
+
 // ------------------------------------------------------------------ server
 void MainWindow::startServer()
 {
     QString err;
-    if (m_server->start(m_cfg.host, quint16(m_cfg.port), m_cfg.apiKey, &err))
+    if (m_server->start(m_cfg.host, quint16(m_cfg.port), m_cfg.apiKey, &err)) {
         log("ok", "API server listening on " + m_server->url());
-    else
+        toast(QString("API server on %1").arg(m_server->url()), 2000, Theme::Green);
+    } else {
         log("fault", QString("API server could not use port %1: %2. Pick another port in Settings.").arg(m_cfg.port).arg(err));
+        toast(QString("Server failed: %1").arg(err), 3500, Theme::Amber);
+    }
     updateServerUi();
 }
 
@@ -512,6 +528,7 @@ void MainWindow::stopServer()
 {
     m_server->stop();
     log("fault", "API server stopped. Requests are not being accepted.");
+    toast("API server stopped", 2000, Theme::Amber);
     updateServerUi();
 }
 
@@ -533,11 +550,17 @@ void MainWindow::connectWifi()
     log("info", "Adding " + addr);
     m_addr->clear();
     DeviceManager *m = m_manager;
-    QThreadPool::globalInstance()->start([m, addr] {
+    QThreadPool::globalInstance()->start([this, m, addr] {
         QString msg;
         const bool ok = Adb::connectDevice(addr, &msg);
         emit m->logMessage(ok ? "ok" : "fault", msg);
         m->refresh();
+        if (ok)
+            QMetaObject::invokeMethod(this, [this, addr] { toast(QString("Added %1").arg(addr), 2500, Theme::Green); },
+                                      Qt::QueuedConnection);
+        else
+            QMetaObject::invokeMethod(this, [this, msg] { toast(msg.isEmpty() ? "Could not connect" : msg, 3500, Theme::Amber); },
+                                      Qt::QueuedConnection);
     });
 }
 
@@ -602,6 +625,7 @@ void MainWindow::openSettings()
         startServer();
     }
     log("info", "Settings saved.");
+    toast("Settings saved.", 2000, Theme::Green);
 }
 
 void MainWindow::closeEvent(QCloseEvent *e)

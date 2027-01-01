@@ -87,6 +87,14 @@ void StepDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
     p->drawText(QRect(x, r.top(), 24, r.height()), Qt::AlignRight | Qt::AlignVCenter, QString::number(index.row() + 1));
     x += 30;
     drawMark(p, QRectF(x, r.top(), 18, r.height()), state);
+    // A brief pulse when the state just changed.
+    const qreal flash = index.data(FlashRole).toReal();
+    if (flash > 0) {
+        const QColor flashColor = state == Running ? QColor(Green) : QColor(Amber);
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(flashColor.red(), flashColor.green(), flashColor.blue(), int(90 * flash)));
+        p->drawEllipse(QRectF(x + 9 - 6 * flash, r.top() + 9 - 6 * flash, 12 * flash, 12 * flash));
+    }
     x += 26;
     p->setPen(QPen(QColor(PanelLo), 1));
     for (int i = 0; i < depth; ++i, x += kIndent)

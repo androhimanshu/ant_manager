@@ -1365,7 +1365,7 @@ void WindowTest::runHistory()
     QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 2, 10000);
     QTRY_VERIFY(!m_runner->isRunning("FAKE1"));
     QCOMPARE(table->item(0, 1)->text(), QString("Bad"));  // the newest first
-    QCOMPARE(table->item(0, 4)->text(), QString("failed"));
+    QCOMPARE(table->item(0, 5)->text(), QString("failed"));  // Result column (after Rounds column)
     table->setCurrentCell(0, 0);
     bool picture = false;
     for (QLabel *l : dialog->findChildren<QLabel *>())

@@ -23,8 +23,8 @@ RunHistoryDialog::RunHistoryDialog(QWidget *parent) : QDialog(parent)
     auto *middle = new QHBoxLayout;
     middle->setSpacing(16);
 
-    m_table = new QTableWidget(0, 5);
-    m_table->setHorizontalHeaderLabels({"Started", "Loop", "Phone", "Took", "Result"});
+    m_table = new QTableWidget(0, 6);
+    m_table->setHorizontalHeaderLabels({"Started", "Loop", "Phone", "Rounds", "Took", "Result"});
     m_table->verticalHeader()->hide();
     m_table->setShowGrid(false);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -103,10 +103,17 @@ void RunHistoryDialog::reload()
             failed += e.result == "failed";
             if (e.id == chosen)
                 select = i;
-            const QString cells[] = {e.started.toString("yyyy-MM-dd HH:mm:ss"), e.loop, e.phone, took(e), e.result};
-            for (int c = 0; c < 5; ++c) {
+            // Rounds: "3/5" or, when it ran until stopped, just "4".
+            QString rounds;
+            if (e.rounds > 0)
+                rounds = QString("%1/%2").arg(e.round).arg(e.rounds);
+            else
+                rounds = QString::number(e.round);
+            const QString cells[] = {e.started.toString("yyyy-MM-dd HH:mm:ss"), e.loop, e.phone, rounds,
+                                     took(e), e.result};
+            for (int c = 0; c < 6; ++c) {
                 auto *item = new QTableWidgetItem(cells[c]);
-                if (c == 4 && e.result != "stopped")
+                if (c == 5 && e.result != "stopped")
                     item->setForeground(QColor(e.result == "failed" ? Theme::Amber : Theme::Green));
                 m_table->setItem(i, c, item);
             }

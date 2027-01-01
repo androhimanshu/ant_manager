@@ -51,6 +51,82 @@ static QPainterPath arrowsAlong(const QPainterPath &wire, qreal shift, const QRe
     return arrows;
 }
 
+// Draws a clock icon at the center of the wire path during wait state.
+// The clock face is amber with sweeping hands to show time passing.
+static void drawWaitClock(QPainter &p, const QPainterPath &wire, const QRectF &visible, qreal opacity, qreal waitingShift)
+{
+    const auto lines = wire.toSubpathPolygons();
+    if (lines.isEmpty())
+        return;
+
+    // Find the midpoint of the wire path for clock placement.
+    qreal total = 0;
+    for (const QPolygonF &line : lines)
+        for (int i = 1; i < line.size(); ++i)
+            total += std::hypot((line[i] - line[i - 1]).x(), (line[i] - line[i - 1]).y());
+    if (total <= 0)
+        return;
+
+    qreal target = total * 0.5;
+    qreal walked = 0;
+    QPointF center;
+    bool found = false;
+    for (const QPolygonF &line : lines) {
+        for (int i = 1; i < line.size(); ++i) {
+            const QPointF a = line[i - 1], d = line[i] - a;
+            const qreal len = std::hypot(d.x(), d.y());
+            if (len <= 0)
+                continue;
+            if (walked + len >= target) {
+                const qreal t = (target - walked) / len;
+                center = a + d * t;
+                found = true;
+                break;
+            }
+            walked += len;
+        }
+        if (found)
+            break;
+    }
+
+    if (!found || !visible.contains(center))
+        return;
+
+    p.save();
+    p.translate(center);
+    p.setOpacity(opacity);
+
+    const qreal clockRadius = 14.0;
+    const qreal handLength = clockRadius * 0.7;
+    const qreal sweep = waitingShift * 2.0 * M_PI;  // full rotation over the shift cycle
+
+    // Outer clock ring (amber).
+    p.setPen(QPen(QColor(Theme::Amber), 2.5));
+    p.setBrush(QColor(Theme::Face));
+    p.drawEllipse(QPointF(0, 0), clockRadius, clockRadius);
+
+    // Center dot.
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(Theme::Amber));
+    p.drawEllipse(QPointF(0, 0), 2.5, 2.5);
+
+    // Sweeping second hand.
+    p.setPen(QPen(QColor(Theme::Amber), 2.0, Qt::SolidLine, Qt::RoundCap));
+    QPointF handEnd(std::cos(sweep - M_PI_2) * handLength, std::sin(sweep - M_PI_2) * handLength);
+    p.drawLine(QPointF(0, 0), handEnd);
+
+    // Tick marks around the edge.
+    p.setPen(QPen(QColor(Theme::Amber), 1.5));
+    for (int i = 0; i < 12; ++i) {
+        const qreal angle = i * M_PI / 6.0;
+        QPointF p1(std::cos(angle) * clockRadius * 0.75, std::sin(angle) * clockRadius * 0.75);
+        QPointF p2(std::cos(angle) * clockRadius, std::sin(angle) * clockRadius);
+        p.drawLine(p1, p2);
+    }
+
+    p.restore();
+}
+
 // The part of a wire up to where it leaves the visible area for good. Wires to
 // phones far down the list are thousands of pixels long, which is slow to draw.
 static QPainterPath cutToView(const QPainterPath &wire, const QRectF &visible)
@@ -82,8 +158,9 @@ NetworkView::NetworkView(QWidget *parent) : QScrollArea(parent)
     m_flow->setInterval(50);
     connect(m_flow, &QTimer::timeout, this, [this] {
         m_shift = std::fmod(m_shift + m_flow->interval() / 25.0, kArrowGap);
+        m_waitingShift = std::fmod(m_waitingShift + m_flow->interval() / 3000.0, 1.0);
         const auto active = std::count_if(m_modules.cbegin(), m_modules.cend(),
-                                          [](PhoneModule *m) { return m->showsActivity(); });
+                                          [](PhoneModule *m) { return m->showsActivity() || m->isWaiting() || m->isWireTransitioning(); });
         const int interval = active > 30 ? 125 : 50;  // big groups: redraw less often
         if (active == 0)
             m_flow->stop();
@@ -113,7 +190,7 @@ void NetworkView::setDevices(const DeviceList &devices)
     }
 
     m_online = m_airplane = 0;
-    bool busy = false;
+    bool busy = false, waiting = false, transitioning = false;
     for (const Device &d : devices) {
         PhoneModule *m = m_modules.value(d.serial);
         if (!m) {
@@ -133,13 +210,15 @@ void NetworkView::setDevices(const DeviceList &devices)
         m_online += d.online();
         m_airplane += d.online() && d.airplane == 1;
         busy |= m->showsActivity();
+        waiting |= m->isWaiting();
+        transitioning |= m->isWireTransitioning();
     }
     // keep both sides even after phones leave
     for (int s : {0, 1})
         while (m_side[s].size() > m_side[1 - s].size() + 1)
             m_side[1 - s].append(m_side[s].takeLast());
 
-    if (busy && !m_flow->isActive())
+    if ((busy || waiting || transitioning) && !m_flow->isActive())
         m_flow->start();  // stops itself when every phone is done
     if (changed)
         relayout();
@@ -213,10 +292,6 @@ void NetworkView::paintMap()
     const QRectF lap = laptopRect();
     const QRectF visible = QRectF(0, verticalScrollBar()->value(), m_canvas->width(), viewport()->height())
                                .adjusted(-10, -10, 10, 10);
-    // Arrows to many hidden phones would only blur together (and draw slowly).
-    const bool hiddenArrows = std::count_if(m_modules.cbegin(), m_modules.cend(), [&](PhoneModule *m) {
-        return m->showsActivity() && !visible.intersects(m->geometry());
-    }) <= kMaxHiddenArrows;
 
     for (int s : {0, 1}) {
         const int n = m_side[s].size();
@@ -248,20 +323,62 @@ void NetworkView::paintMap()
             if (!visible.intersects(g))
                 path = cutToView(path, visible);
             const QColor c(m->linkColor());
-            QPen pen(c, 2.5);
-            pen.setCapStyle(Qt::FlatCap);
-            const bool active = m->showsActivity() && (hiddenArrows || visible.intersects(g));
-            if (active) {
-                path = arrowsAlong(path, m_shift, visible);
-                pen.setCapStyle(Qt::RoundCap);
-                pen.setJoinStyle(Qt::MiterJoin);
-            } else if (!m->isLinked()) {
-                pen.setWidthF(1.5);
-                pen.setDashPattern({3, 4});
+            QPainterPath wirePath = path;  // original wire, before arrow replacement
+
+            // Crossfade between wire animation states (idle <-> waiting <-> busy).
+            const PhoneModule::WireState wireState = m->wireState();
+            const PhoneModule::WireState wireTarget = m->wireTarget();
+            const qreal wireTransition = m->wireTransition();
+
+            // Draws one wire state with a given opacity.
+            auto drawWireState = [&](PhoneModule::WireState state, qreal opacity) {
+                if (opacity <= 0.0)
+                    return;
+                const bool isBusy = (state == PhoneModule::WireBusy);
+                const bool isWaiting = (state == PhoneModule::WireWaiting);
+
+                QPen statePen(c, 2.5);
+                statePen.setCapStyle(Qt::FlatCap);
+                QPainterPath statePath = path;
+
+                if (isBusy) {
+                    statePath = arrowsAlong(path, m_shift, visible);
+                    statePen.setCapStyle(Qt::RoundCap);
+                    statePen.setJoinStyle(Qt::MiterJoin);
+                } else if (!m->isLinked()) {
+                    statePen.setWidthF(1.5);
+                    statePen.setDashPattern({3, 4});
+                }
+
+                QColor stateColor = c;
+                stateColor.setAlphaF(opacity);
+                statePen.setColor(stateColor);
+                p.setBrush(Qt::NoBrush);
+                p.setPen(statePen);
+
+                if (!isWaiting)
+                    p.drawPath(statePath);
+
+                // Waiting: yellow wire path + clock icon in center with wait timer.
+                if (isWaiting && visible.intersects(g)) {
+                    QColor yellowColor(Theme::Amber);
+                    yellowColor.setAlphaF(opacity);
+                    QPen yellowPen(yellowColor, 3.0);
+                    yellowPen.setCapStyle(Qt::RoundCap);
+                    p.setPen(yellowPen);
+                    p.setBrush(Qt::NoBrush);
+                    p.drawPath(wirePath);
+                    drawWaitClock(p, wirePath, visible, opacity, m_waitingShift);
+                }
+            };
+
+            if (wireTransition > 0.0) {
+                drawWireState(wireState, 1.0 - wireTransition);
+                drawWireState(wireTarget, wireTransition);
+            } else {
+                drawWireState(wireState, 1.0);
             }
-            p.setBrush(Qt::NoBrush);
-            p.setPen(pen);
-            p.drawPath(path);
+
             p.setPen(Qt::NoPen);
             p.setBrush(c);
             p.drawEllipse(end, 5, 5);

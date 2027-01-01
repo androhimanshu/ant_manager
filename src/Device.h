@@ -24,6 +24,7 @@ struct Page {
 // What the loop on a phone is doing, or how the last one ended.
 struct LoopInfo {
     bool running = false, failed = false;  // both: it runs, but needs a person
+    int round = 0, rounds = 0;             // current round and total (0 = until stopped)
     QString text;
 };
 

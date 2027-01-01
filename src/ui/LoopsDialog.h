@@ -3,9 +3,13 @@
 #include "../Device.h"
 #include "../Loop.h"
 
+#include "StepDelegate.h"
+
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QJsonArray>
+#include <QMap>
+#include <QVariantAnimation>
 
 class DeviceManager;
 class LoopRunner;
@@ -113,6 +117,8 @@ private:
     int m_testRow = -1;      // the step that is or was tested, on m_testSerial
     QString m_testSerial;
     int m_followed = -1;     // the running row that was last scrolled to
+    QMap<int, StepDelegate::State> m_prevStepState;  // previous state per row, to detect changes
+    QMap<int, QVariantAnimation *> m_flashAnims;     // row -> flash pulse animation
 
     QListWidget *m_names;
     StepList *m_steps;

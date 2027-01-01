@@ -18,6 +18,14 @@ QLabel *makeLegend(const QString &text, int px, const QString &color)
     return l;
 }
 
+// Crossfades the phone icon's screen color between states so a state change
+// is easy to spot even without reading the symbol.
+void PhoneButton::setAnimColor(const QColor &c)
+{
+    m_animColor = c;
+    update();
+}
+
 // ----------------------------------------------------------- PanelModule
 void PanelModule::paintEvent(QPaintEvent *e)
 {
@@ -39,14 +47,28 @@ PhoneButton::PhoneButton(QWidget *parent) : QAbstractButton(parent)
     setAttribute(Qt::WA_Hover);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::StrongFocus);
+
+    m_colorAnim = new QVariantAnimation(this);
+    m_colorAnim->setDuration(300);
+    connect(m_colorAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+        setAnimColor(v.value<QColor>());
+    });
+    m_animColor = QColor(Face);
+    m_color = QColor(Face);
 }
 
 void PhoneButton::setState(const QString &color, bool airplane, int battery, bool charging)
 {
-    m_color = color;
     m_airplane = airplane;
     m_battery = battery;
     m_charging = charging;
+    const QColor target = color.isEmpty() ? QColor(Face) : QColor(color);
+    if (m_colorAnim->state() == QAbstractAnimation::Running)
+        m_colorAnim->stop();
+    m_colorAnim->setStartValue(m_animColor);
+    m_colorAnim->setEndValue(target);
+    m_colorAnim->start();
+    m_color = target;
     update();
 }
 
@@ -61,9 +83,9 @@ void PhoneButton::paintEvent(QPaintEvent *)
     p.drawRoundedRect(body, 10, 10);
 
     const QRectF screen = body.adjusted(5, 10, -5, -10);
-    const bool known = !m_color.isEmpty();
+    const bool known = m_animColor.isValid() && m_animColor != QColor(Face);
     p.setPen(Qt::NoPen);
-    p.setBrush(known ? (isDown() ? QColor(m_color).darker(120) : QColor(m_color)) : QColor(Face));
+    p.setBrush(known ? (isDown() ? m_animColor.darker(120) : m_animColor) : QColor(Face));
     p.drawRoundedRect(screen, 3, 3);
     p.setBrush(QColor(PanelLo));
     p.drawRoundedRect(QRectF(body.center().x() - 8, body.top() + 4, 16, 2.5), 1, 1);

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Links to other apps</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,">
+</head>
+<body>
+<h1>Links to other apps</h1>
+<p>For trying out <b>Ant config</b> in the browser's menu. With <b>Ask first</b>, sections 1 to 6 ask before an app opens.</p>
+
+<section><h2>1. Play Store page</h2>
+<p>Block: opens as a web page.</p>
+<button onclick="location.href = this.dataset.url" data-url="https://play.google.com/store/apps/details?id=org.mozilla.firefox">Open 1</button></section>
+
+<section><h2>2. Play Store link (market)</h2>
+<p>Block: stays on this page.</p>
+<button onclick="location.href = this.dataset.url" data-url="market://details?id=org.mozilla.firefox">Open 2</button></section>
+
+<section><h2>3. App with a web fallback</h2>
+<p>Block: opens the next test page.</p>
+<button onclick="location.href = this.dataset.url" data-url="intent://maps.google.com/maps#Intent;scheme=https;package=com.google.android.apps.maps;S.browser_fallback_url=http%3A%2F%2Flocalhost%3A8123%2Fnext.html;end">Open 3</button></section>
+
+<section><h2>4. App that is not installed</h2>
+<p>Allow: opens the Play Store. Block: stays on this page.</p>
+<button onclick="location.href = this.dataset.url" data-url="intent://example.com/#Intent;scheme=antmissing;package=com.example.antmissing;end">Open 4</button></section>
+
+<section><h2>5. Not installed, Play Store as fallback</h2>
+<p>Block: opens the Play Store’s web page, not the app.</p>
+<button onclick="location.href = this.dataset.url" data-url="intent://example.com/#Intent;scheme=antmissing;package=com.example.antmissing;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dorg.mozilla.firefox;end">Open 5</button></section>
+
+<section><h2>6. In a new tab</h2>
+<p>Block: the new tab closes again, as it would stay empty.</p>
+<button onclick="window.open('market://details?id=org.mozilla.firefox')">Open 6</button></section>
+
+<section><h2>7. Phone and email</h2>
+<p>These always open their app. Nothing is called or sent.</p>
+<button onclick="location.href = 'tel:0000000'">Phone</button>
+<button onclick="location.href = 'mailto:test@example.com'">Email</button></section>
+</body>
+</html>

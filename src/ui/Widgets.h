@@ -3,6 +3,8 @@
 #include <QPushButton>
 #include <QAbstractButton>
 #include <QFrame>
+#include <QVariantAnimation>
+#include <QColor>
 
 class QLabel;
 
@@ -23,6 +25,7 @@ protected:
 class PhoneButton : public QAbstractButton
 {
     Q_OBJECT
+    Q_PROPERTY(QColor animColor READ animColor WRITE setAnimColor)
 public:
     explicit PhoneButton(QWidget *parent = nullptr);
     void setState(const QString &color, bool airplane, int battery, bool charging);  // empty = unknown
@@ -31,9 +34,13 @@ protected:
     void paintEvent(QPaintEvent *) override;
 
 private:
-    QString m_color;
+    QColor m_color, m_animColor;
     bool m_airplane = false, m_charging = false;
     int m_battery = -1;
+    QVariantAnimation *m_colorAnim = nullptr;
+
+    QColor animColor() const { return m_animColor; }
+    void setAnimColor(const QColor &c);
 };
 
 // Small black display window (like a cockpit readout); clickable.

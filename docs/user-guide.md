@@ -111,12 +111,13 @@ Your computer is in the centre and phones are wired to it on both sides. A new p
 | Green, signal bars, "OFF" | Airplane mode is off |
 | Grey, "?", dashed wire | The phone can't be read. The box says what to do. |
 | Moving arrows, `<<<<<` or `>>>>>` | A command is running on this phone. The arrows point from the computer to the phone, and stay for at least 1 second so you can see quick commands. If more than 12 phones scrolled out of view are busy, their wires stay plain. |
+| Yellow wire with pulsing clock | A loop is running on this phone but is waiting (between steps or during a **Wait** step). The clock hand sweeps around to show time passing, and the wire glows amber. No arrows are shown while waiting. |
 
 Green only means that airplane mode is off. A green phone can still have no internet, and its IP display will say so.
 
 ### Phone box
 
-Each box shows the phone's name, the [page open in Chromium](#open-page), serial number, connection type, Android version, public IP and last result. The battery level is on the phone icon, and "+" means it is charging.
+Each box shows the phone's name, the [page open in Chromium](#open-page), serial number, connection type, Android version, public IP and last result. The battery level is on the phone icon, and "+" means it is charging. While a loop runs, a cyan **Round X** or **Round X/Y** badge appears below the page address, showing the current round (and total rounds, if set).
 
 | Click | Result |
 |---|---|
@@ -127,6 +128,10 @@ Each box shows the phone's name, the [page open in Chromium](#open-page), serial
 | LOOP | Lists your [loops](#loops). Click one to run it on this phone. While a loop runs, this is **STOP**. |
 
 Hover over an amber message or the IP display for more detail.
+
+### Toast notifications
+
+After certain actions (server start/stop, settings saved, Wi-Fi phone added, loop started), a toast notification slides in near the top of the window, shows briefly, then fades out. Toasts are green for success and amber for warnings or errors. They don't interrupt your workflow and disappear on their own.
 
 ### Log
 
@@ -559,6 +564,8 @@ mkdir -p ~/.config/ant_manager/loops && cp -n examples/loops/*.json ~/.config/an
 The page behaves at random, so the rounds take different paths.
 
 `http://localhost:8123/captcha.html` shows Cloudflare's CAPTCHA with its official test keys, for trying out [If a CAPTCHA appears](#if--else). Add `?auto` for one that verifies by itself, `?ask` for one that asks for a tick, or `?fail` for one that always fails. Unlike the rest, it needs internet, as the CAPTCHA comes from Cloudflare.
+
+`http://localhost:8123/apps.html` has one link of each kind that opens another app, for trying out **Ant config → Open links in other apps** in the browser.
 
 ### Import and export
 

@@ -59,6 +59,7 @@ add_executable(ant-manager
   src/ui/ScheduleDialog.h src/ui/ScheduleDialog.cpp
   src/ui/StepDelegate.h src/ui/StepDelegate.cpp
   src/ui/StepList.h src/ui/StepList.cpp
+  src/ui/Toast.h src/ui/Toast.cpp
   src/ui/MainWindow.h src/ui/MainWindow.cpp
   resources/resources.qrc
 )

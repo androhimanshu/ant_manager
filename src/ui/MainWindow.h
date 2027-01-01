@@ -59,6 +59,7 @@ private:
     void openScreens();
     void openTouch(const QString &serial);
     void onTouch(const QJsonObject &r);
+    void toast(const QString &text, int ms = 2500, const QString &color = QString());
 
     Config m_cfg;
     DeviceManager *m_manager;

@@ -30,9 +30,11 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
+#include <QEasingCurve>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QVariantAnimation>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSaveFile>
@@ -234,9 +236,13 @@ QWidget *LoopsDialog::buildSteps()
     m_steps->setObjectName("steps");
     m_steps->setItemDelegate(new StepDelegate(m_steps));
     m_steps->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_empty = new QLabel("No steps yet.\nPress ADD STEP, or Insert, to choose the first one.");
+    m_empty = new QLabel("<b>No steps yet.</b><br><br>"
+                         "Press <b>ADD STEP</b> or <b>Insert</b> to choose the first one.");
     m_empty->setAlignment(Qt::AlignCenter);
-    m_empty->setStyleSheet("color: " + LegendDim + ";");
+    m_empty->setWordWrap(true);
+    m_empty->setStyleSheet("color: " + LegendDim + "; font-size: 12px; padding: 24px; "
+                           "border: 2px dashed " + PanelLo + "; border-radius: 8px; "
+                           "background: rgba(0,0,0,40);");
     m_empty->setAttribute(Qt::WA_TransparentForMouseEvents);
     (new QVBoxLayout(m_steps->viewport()))->addWidget(m_empty);
     connect(m_steps, &QListWidget::currentRowChanged, this, [this] { showStep(); });
@@ -1601,6 +1607,34 @@ void LoopsDialog::showResults(const QJsonObject &status, int first)
         }
         if (item->data(StepDelegate::ProblemRole).toBool())
             detail = "incomplete";
+        // Flash briefly when the state just changed (Running / Done / Failed / yes / no).
+        const auto prevState = m_prevStepState.value(row, StepDelegate::Idle);
+        if (state != prevState && state != StepDelegate::Idle) {
+            if (m_flashAnims.contains(row)) {
+                m_flashAnims[row]->stop();
+                m_flashAnims[row]->deleteLater();
+            }
+            auto *anim = new QVariantAnimation(this);
+            anim->setDuration(300);
+            anim->setStartValue(0.0);
+            anim->setEndValue(1.0);
+            anim->setEasingCurve(QEasingCurve::OutQuad);
+            connect(anim, &QVariantAnimation::valueChanged, this, [this, row, anim](const QVariant &v) {
+                if (auto *item = m_steps->item(row))
+                    item->setData(StepDelegate::FlashRole, v.toReal());
+                m_steps->viewport()->update();
+            });
+            connect(anim, &QVariantAnimation::finished, this, [this, row, anim] {
+                if (auto *item = m_steps->item(row))
+                    item->setData(StepDelegate::FlashRole, 0.0);
+                m_steps->viewport()->update();
+                m_flashAnims.remove(row);
+                anim->deleteLater();
+            });
+            m_flashAnims[row] = anim;
+            anim->start(QAbstractAnimation::DeleteWhenStopped);
+        }
+        m_prevStepState[row] = state;
         // Unchanged data is not redrawn.
         item->setData(StepDelegate::StateRole, state);
         item->setData(StepDelegate::DetailRole, detail);

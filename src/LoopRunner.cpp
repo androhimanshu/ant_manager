@@ -142,7 +142,7 @@ bool LoopRunner::stop(const QString &serial)
     const QJsonObject copy = s;
     l.unlock();
     emit changed(serial, copy);
-    m_manager->setLoop(serial, {true, false, "Stopping…"});
+    m_manager->setLoop(serial, {true, false, 0, 0, "Stopping…"});
     return true;
 }
 
@@ -200,6 +200,7 @@ void LoopRunner::update(const Run &run, const QJsonObject &changes, bool ended)
         return;
     const int rounds = s.value("rounds").toInt();
     m_manager->setLoop(run.serial, {true, s.value("captcha").toBool(),
+                                    s.value("round").toInt(), rounds,
                                     QString("Round %1%2, step %3 of %4\n%5")
                                         .arg(s.value("round").toInt())
                                         .arg(rounds ? QString(" of %1").arg(rounds) : QString())
@@ -376,7 +377,7 @@ void LoopRunner::execute(const std::shared_ptr<Run> &run)
                   {"doing", QString(summary.left(1).toUpper() + summary.mid(1) + extra)},
                   {"error", error.isEmpty() ? QJsonValue() : QJsonValue(error)},
                   {"ended", QDateTime::currentDateTime().toString(Qt::ISODate)}}, true);
-    m_manager->setLoop(run->serial, {false, !error.isEmpty(),
+    m_manager->setLoop(run->serial, {false, !error.isEmpty(), 0, 0,
                                      !error.isEmpty() ? QString("Loop failed. Details are in the log.")
                                                       : "Loop " + QString(stopped ? "stopped" : "finished") + " at "
                                                             + QDateTime::currentDateTime().toString("HH:mm") + "."});

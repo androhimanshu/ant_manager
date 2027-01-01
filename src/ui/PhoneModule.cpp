@@ -6,6 +6,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 using namespace Theme;
@@ -15,42 +16,63 @@ PhoneModule::PhoneModule(const QString &serial, QWidget *parent) : PanelModule(p
     setFixedSize(Width, Height);
     auto *lay = new QVBoxLayout(this);
     lay->setContentsMargins(12, 10, 12, 10);
-    lay->setSpacing(6);
+    lay->setSpacing(8);
 
     m_name = new QLabel;
-    m_name->setFont(legendFont(13, true, 0.6));
+    m_name->setFont(legendFont(15, true, 0.6));
     lay->addWidget(m_name);
     m_page = new QLabel;  // what Chromium shows
     m_page->setTextFormat(Qt::PlainText);
-    m_page->setFixedHeight(16);
+    m_page->setFixedHeight(22);
+    m_page->setStyleSheet("color: " + LegendDim + "; font-size: 11px;");
     lay->addWidget(m_page);
+    m_rounds = new QLabel;  // round counter while a loop runs
+    m_rounds->setTextFormat(Qt::PlainText);
+    m_rounds->setFixedHeight(28);
+    m_rounds->setAlignment(Qt::AlignCenter);
+    m_rounds->setVisible(false);
+    m_rounds->setStyleSheet("color: " + Cyan + "; font-size: 15px; font-weight: bold; "
+                            "background: rgba(72, 210, 242, 20); border-radius: 4px; "
+                            "border: 1px solid " + Cyan + ";");
+    lay->addWidget(m_rounds);
 
     auto *body = new QHBoxLayout;
-    body->setSpacing(12);
+    body->setSpacing(10);
     m_phone = new PhoneButton;
     connect(m_phone, &PhoneButton::clicked, this, [this] { emit actionRequested(m_serial, "toggle"); });
     body->addWidget(m_phone, 0, Qt::AlignTop);
 
     auto *col = new QVBoxLayout;
-    col->setSpacing(4);
+    col->setSpacing(5);
     m_meta = new QLabel;
-    m_meta->setStyleSheet("color: " + LegendDim + "; font-size: 11px;");
+    m_meta->setStyleSheet("color: " + LegendDim + "; font-size: 12px;");
     m_meta->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_meta->setWordWrap(true);
     col->addWidget(m_meta);
     m_ip = new Readout;
-    m_ip->setFixedHeight(30);
+    m_ip->setFixedHeight(36);
     connect(m_ip, &Readout::clicked, this, [this] { emit ipCheckRequested(m_serial); });
     col->addWidget(m_ip);
+
+    m_ipFlash = new QTimer(this);
+    m_ipFlash->setSingleShot(true);
+    connect(m_ipFlash, &QTimer::timeout, this, [this] {
+        m_ip->setStyleSheet(QString());
+    });
+
+    m_wireTransitionTimer = new QTimer(this);
+    m_wireTransitionTimer->setInterval(30);  // smooth 30 ms steps
+    connect(m_wireTransitionTimer, &QTimer::timeout, this, &PhoneModule::advanceWireTransition);
     m_note = new QLabel;
     m_note->setTextFormat(Qt::PlainText);
     m_note->setWordWrap(true);
-    m_note->setFixedHeight(30);
+    m_note->setFixedHeight(50);
     m_note->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     col->addWidget(m_note);
     col->addStretch();
 
     auto *row = new QHBoxLayout;
-    row->setSpacing(6);
+    row->setSpacing(8);
     m_toggle = new QPushButton("TOGGLE");
     m_toggle->setToolTip("Flip airplane mode");
     connect(m_toggle, &QPushButton::clicked, this, [this] { emit actionRequested(m_serial, "toggle"); });
@@ -83,6 +105,36 @@ bool PhoneModule::showsActivity() const
     return m_busy || QDateTime::currentMSecsSinceEpoch() < m_activeUntil;
 }
 
+bool PhoneModule::isWaiting() const
+{
+    return m_waiting;
+}
+
+PhoneModule::WireState PhoneModule::wireState() const
+{
+    return m_wireState;
+}
+
+PhoneModule::WireState PhoneModule::wireTarget() const
+{
+    return m_wireTarget;
+}
+
+qreal PhoneModule::wireTransition() const
+{
+    return m_wireTransition;
+}
+
+void PhoneModule::advanceWireTransition()
+{
+    m_wireTransition += 0.08;  // ~250 ms crossfade at 30 ms ticks
+    if (m_wireTransition >= 1.0) {
+        m_wireTransition = 0.0;
+        m_wireState = m_wireTarget;
+        m_wireTransitionTimer->stop();
+    }
+}
+
 void PhoneModule::updateFrom(const Device &d)
 {
     // red = airplane mode on, green = off, grey = can't be read
@@ -91,6 +143,24 @@ void PhoneModule::updateFrom(const Device &d)
         m_activeUntil = QDateTime::currentMSecsSinceEpoch() + 1000;
     m_busy = d.busy;
     m_lastTime = d.lastTime;
+    // Waiting: loop is running but not actively doing an action (wait step or between rounds)
+    m_waiting = d.online() && d.loop.running && !d.busy;
+
+    // Determine the wire animation target state and start crossfade if it changed.
+    WireState target = WireIdle;
+    if (m_busy)
+        target = WireBusy;
+    else if (m_waiting)
+        target = WireWaiting;
+
+    if (target != m_wireTarget) {
+        bool wasTransitioning = m_wireTransition > 0.0;
+        if (!wasTransitioning)
+            m_wireState = m_wireTarget;  // old state becomes the "from" state
+        m_wireTarget = target;           // new state is the "to" state
+        m_wireTransition = 0.0;
+        m_wireTransitionTimer->start();  // always run crossfade timer
+    }
     m_color = !m_linked ? PanelHi : d.airplane == 1 ? Red : Green;
 
     m_name->setText(m_name->fontMetrics().elidedText(d.title().toUpper(), Qt::ElideRight, Width - 24));
@@ -124,15 +194,22 @@ void PhoneModule::updateFrom(const Device &d)
 
     // public IP readout
     QString ipTip = "The address websites see for this phone. Click to check again.";
-    if (!d.online())
+    if (!d.online()) {
         m_ip->setValue("----", Unlit);
-    else if (d.ipChecking)
+        m_lastIp.clear();
+    } else if (d.ipChecking)
         m_ip->setValue(d.ipReconnecting ? "CONNECTING" : "CHECKING", Cyan);
     else if (d.airplane == 1)
         m_ip->setValue("NO SIGNAL", Unlit);
-    else if (!d.publicIp.isEmpty())
+    else if (!d.publicIp.isEmpty()) {
+        const bool changed = d.publicIp != m_lastIp && !m_lastIp.isEmpty();
         m_ip->setValue(d.publicIp, Green);
-    else if (d.ipCheckedAt > 0) {
+        if (changed) {
+            m_ip->setStyleSheet("color: " + Amber + ";");
+            m_ipFlash->start(600);
+        }
+        m_lastIp = d.publicIp;
+    } else if (d.ipCheckedAt > 0) {
         m_ip->setValue(d.ipError.startsWith("no internet") ? "NO INTERNET" : "IP UNKNOWN", Amber);
         ipTip = "Last check: " + d.ipError + ". Click to check again.";
     } else
@@ -167,12 +244,23 @@ void PhoneModule::updateFrom(const Device &d)
         noteColor = d.loop.failed ? Amber : Legend;
         if (d.loop.failed)  // a CAPTCHA: the time left gets the line of the step number
             note = note.section('\n', 1).replace(", ", "\n");
+        // Round counter badge.
+        if (d.loop.rounds > 0)
+            m_rounds->setText(QString("Round %1/%2").arg(d.loop.round).arg(d.loop.rounds));
+        else
+            m_rounds->setText(QString("Round %1").arg(d.loop.round));
+        m_rounds->setStyleSheet("color: " + Cyan + "; font-size: 10px; font-weight: bold;");
+        m_rounds->setVisible(true);
     } else if (d.busy) {
+        m_rounds->setVisible(false);
         note = d.busyText;
         noteColor = Legend;
     } else if (d.online() && !d.loop.text.isEmpty()) {
+        m_rounds->setVisible(false);
         note = d.loop.text;
         noteColor = d.loop.failed ? Amber : LegendDim;
+    } else {
+        m_rounds->setVisible(false);
     }
     // The step of a loop is on a line of its own, and can be long.
     QStringList lines = note.split('\n');
@@ -195,6 +283,18 @@ void PhoneModule::updateFrom(const Device &d)
     m_toggle->setEnabled(ready);
     m_cycle->setEnabled(ready);
     m_touch->setEnabled(d.online());
+
+    // Visual feedback while an action is in progress.
+    const QString busyStyle = "color: " + Amber + "; font-weight: bold;";
+    if (d.busy) {
+        m_toggle->setStyleSheet(busyStyle);
+        m_cycle->setStyleSheet(busyStyle);
+        m_touch->setStyleSheet(busyStyle);
+    } else {
+        m_toggle->setStyleSheet(QString());
+        m_cycle->setStyleSheet(QString());
+        m_touch->setStyleSheet(QString());
+    }
     m_looping = d.loop.running;
     // It takes the place of the two that would get in the way then.
     const bool needsPerson = d.online() && d.loop.running && d.loop.failed;
